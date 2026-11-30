@@ -309,11 +309,40 @@ def broadcast(
     return np.broadcast_to(array.reshape(shape), full).ravel()
 
 
+def calendar_name(calendar: str) -> str:
+    """Return the name a temporal RS ``calendar`` value gives its calendar.
+
+    A ``calendar`` is a bare name (``"Gregorian"``) or a URI whose final path
+    segment identifies the calendar. The name is that segment, lower-cased, so
+    the bare and URI forms of one calendar compare equal. The export bridges and
+    `validate` both read a calendar through this, so they agree on which
+    calendar a value identifies.
+
+    Parameters
+    ----------
+    calendar
+        A temporal RS ``calendar`` value: a bare name or a URI.
+
+    Returns
+    -------
+    str
+        The final path segment of ``calendar``, lower-cased.
+
+    Examples
+    --------
+    >>> calendar_name("Gregorian")
+    'gregorian'
+    >>> calendar_name("http://example.org/calendars/360_day")
+    '360_day'
+    """
+    return calendar.rsplit("/", 1)[-1].lower()
+
+
 def is_standard_calendar(rs: TemporalRS) -> bool:
     """Whether a temporal system's calendar is one that maps to real datetimes.
 
-    The calendar is matched on its final path segment, lower-cased, against
-    `STANDARD_CALENDARS`, so both a bare ``"Gregorian"`` and a URI like
+    The calendar is matched by `calendar_name` (its final path segment, lower-cased)
+    against `STANDARD_CALENDARS`, so both a bare ``"Gregorian"`` and a URI like
     ``".../calendars/Gregorian"`` are recognized. A non-standard calendar (e.g.
     ``"360_day"``) has no ``datetime64`` representation, and the stdlib
     [`resolve`][covjson_msgspec.temporal.resolve] understands only the Gregorian forms,
@@ -342,7 +371,7 @@ def is_standard_calendar(rs: TemporalRS) -> bool:
     >>> is_standard_calendar(TemporalRS(calendar="360_day"))
     False
     """
-    return rs.calendar.rsplit("/", 1)[-1].lower() in STANDARD_CALENDARS
+    return calendar_name(rs.calendar) in STANDARD_CALENDARS
 
 
 def coordinate_systems(domain: Domain) -> Mapping[str, ResolvedReferenceSystem]:

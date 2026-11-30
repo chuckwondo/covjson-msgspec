@@ -50,6 +50,7 @@ from msgspec import UNSET
 from covjson_msgspec._bridging import (
     POLYGON_DOMAIN_TYPES,
     STANDARD_CALENDARS,
+    calendar_name,
     composite_columns,
     coordinate_systems,
     require_checked_ndarray,
@@ -912,7 +913,7 @@ def _parse_times(column: Sequence[Any], calendar: str) -> npt.NDArray[Any]:
     # goes to cftime), not via temporal.resolve(). The two are different
     # functions with different codomains: resolve has no cftime arm and cannot
     # see the calendar, so it is deliberately not the decider here. See ADR-0015.
-    normalized = calendar.rsplit("/", 1)[-1].lower()
+    normalized = calendar_name(calendar)
     # ISO 8601 may carry a trailing "Z". Numpy treats naive times as UTC.
     cleaned = [
         None if value is None else str(value).removesuffix("Z") for value in column

@@ -1,0 +1,20 @@
+{
+  "type": "Domain",
+  "domainType": "PointSeries",
+  "axes": {
+    "x": { "values": [1.0] },
+    "y": { "values": [2.0] },
+    "t": { "values": ["2020-01-01T00:00:00Z"] }
+  },
+  "referencing": [
+    { "coordinates": ["x", "y"], "system": { "type": "GeographicCRS" } },
+    {
+      "coordinates": ["t"],
+      "system": {
+        "type": "TemporalRS",
+        "calendar": "Gregorian",
+        "timeScale": "http://www.opengis.net/def/trs/BIPM/0/UTC"
+      }
+    }
+  ]
+}

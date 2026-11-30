@@ -113,6 +113,14 @@ file = "temporal-missing-calendar.json"
 issues = [{ code = "temporal.missing-calendar", severity = "error" }]
 
 [[case]]
+file = "temporal-gregorian-calendar-form.json"
+issues = [{ code = "temporal.gregorian-calendar-form", severity = "error" }]
+
+[[case]]
+file = "temporal-time-scale-not-omitted.json"
+issues = [{ code = "temporal.time-scale-not-omitted", severity = "error" }]
+
+[[case]]
 file = "identifier-missing-target-concept.json"
 issues = [{ code = "identifier.missing-target-concept", severity = "error" }]
 
