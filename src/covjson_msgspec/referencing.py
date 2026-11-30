@@ -122,10 +122,11 @@ class TemporalRS(CovJSONStruct, frozen=True, tag="TemporalRS"):
     A typed projection produced by `ReferenceSystem.refine`. ``calendar`` is
     required by the standard (``"Gregorian"`` or a URI) and is guaranteed present
     on a refined ``TemporalRS`` (a core missing it refines to `OpaqueRS`). The
-    model carries it verbatim: the calendar string is neither validated nor
-    interpreted, and the time values it governs stay opaque ISO 8601 strings on
-    their axis (see `covjson_msgspec.axis.AxisValue`). A non-Gregorian calendar
-    therefore round-trips untouched. Interpretation is opt-in, via
+    model carries it verbatim: decode neither validates nor interprets the
+    calendar string, and the time values it governs stay opaque ISO 8601 strings
+    on their axis (see `covjson_msgspec.axis.AxisValue`). A non-Gregorian calendar
+    therefore round-trips untouched. Checking the calendar is opt-in, via
+    [`validate`][covjson_msgspec.validate], and so is interpretation, via
     `covjson_msgspec.temporal.to_datetime` (stdlib) or the export bridges.
 
     Examples

@@ -68,8 +68,10 @@ from covjson_msgspec.validation import (
     ParameterGroupUnknownMember,
     RangeInvalidCategoryCode,
     RangeValueTypeMismatch,
+    TemporalGregorianCalendarForm,
     TemporalLexicalForm,
     TemporalMissingCalendar,
+    TemporalTimeScaleNotOmitted,
     TiledNdArrayDuplicateSubdividedAxis,
     TiledNdArrayShapeRank,
     TiledNdArrayTileShapeNotPositive,
@@ -1522,6 +1524,69 @@ def test_malformed_identifier_rs_still_reports_i18n() -> None:
     assert codes == {"identifier.missing-target-concept", "i18n.invalid-language-tag"}
 
 
+@pytest.mark.parametrize(
+    "calendar", ["gregorian", "http://example.org/calendars/Gregorian"]
+)
+def test_gregorian_calendar_in_another_form_is_reported(calendar: str) -> None:
+    # Spec 5.2: "If the Gregorian calender is used, then "calendar" MUST have the
+    # value "Gregorian" and cannot be a URI." Each value identifies that calendar in
+    # a form the MUST excludes: lower-cased, or as a URI.
+    domain = _temporal_domain(ReferenceSystem.temporal(calendar=calendar))
+    (issue,) = validate(domain).issues
+
+    assert isinstance(issue, TemporalGregorianCalendarForm)
+    assert issue.calendar == calendar
+    assert issue.at == "/referencing/0/system/calendar"
+    assert issue.severity is Severity.ERROR
+
+
+@pytest.mark.parametrize("calendar", ["Gregorian", "standard", "proleptic_gregorian"])
+def test_gregorian_literal_and_cf_calendar_names_are_silent(calendar: str) -> None:
+    # "Gregorian" is the required form. Only the spec's own name for the calendar
+    # triggers the rule, because the check does not map another vocabulary onto the
+    # spec's Gregorian. "standard" and "proleptic_gregorian" are CF names (and CF's
+    # "standard" is a mixed Julian/Gregorian calendar).
+    domain = _temporal_domain(ReferenceSystem.temporal(calendar=calendar))
+    codes = {i.code for i in validate(domain).issues}
+
+    assert "temporal.gregorian-calendar-form" not in codes
+
+
+def test_utc_time_scale_is_reported() -> None:
+    # Spec 5.2: "If the time scale is UTC, the "timeScale" member MUST be omitted."
+    # The spec identifies UTC by this URI alone.
+    system = ReferenceSystem.temporal(
+        calendar="Gregorian", time_scale="http://www.opengis.net/def/trs/BIPM/0/UTC"
+    )
+    (issue,) = validate(_temporal_domain(system)).issues
+
+    assert isinstance(issue, TemporalTimeScaleNotOmitted)
+    assert issue.at == "/referencing/0/system/timeScale"
+    assert issue.severity is Severity.ERROR
+
+
+def test_non_utc_time_scale_is_silent() -> None:
+    # Spec 5.2 lets a temporal RS state any other time scale, here TAI.
+    system = ReferenceSystem.temporal(
+        calendar="Gregorian", time_scale="http://www.opengis.net/def/trs/BIPM/0/TAI"
+    )
+
+    assert validate(_temporal_domain(system)).issues == ()
+
+
+def test_malformed_temporal_rs_still_reports_utc_time_scale() -> None:
+    # A missing calendar does not suppress the time-scale check, because the two
+    # Spec 5.2 MUSTs are independent. So a calendar-less temporal RS stating UTC
+    # draws both. It refines to OpaqueRS, so a check reading only the refined
+    # TemporalRS would drop the time-scale finding.
+    system = ReferenceSystem(
+        type_="TemporalRS", time_scale="http://www.opengis.net/def/trs/BIPM/0/UTC"
+    )
+    codes = {i.code for i in validate(_temporal_domain(system)).issues}
+
+    assert codes == {"temporal.missing-calendar", "temporal.time-scale-not-omitted"}
+
+
 def test_i18n_invalid_tag_in_identifier_rs_identifiers() -> None:
     # A custom-URI domain_type satisfies the domainType SHOULD (else a
     # domain.missing-domain-type warning) without imposing the axis-rule checks a
@@ -1698,6 +1763,8 @@ _ISSUE_SAMPLES: tuple[Issue, ...] = (
     AxisFormConflict(at="/", axis="x", members=("start", "num")),
     AxisCoordinatesNotOmitted(at="/", axis="x"),
     TemporalMissingCalendar(at="/"),
+    TemporalGregorianCalendarForm(at="/", calendar="gregorian"),
+    TemporalTimeScaleNotOmitted(at="/"),
     IdentifierMissingTargetConcept(at="/"),
     NdArrayShapeRank(at="/"),
     NdArrayValueCount(at="/", expected=6, shape=(2, 3), got=5),
@@ -2506,7 +2573,12 @@ def _describe(issue: Issue) -> str:
             return "coverage"
         case RangeValueTypeMismatch() | RangeInvalidCategoryCode():
             return "range"
-        case TemporalLexicalForm() | TemporalMissingCalendar():
+        case (
+            TemporalLexicalForm()
+            | TemporalMissingCalendar()
+            | TemporalGregorianCalendarForm()
+            | TemporalTimeScaleNotOmitted()
+        ):
             return "temporal"
         case IdentifierMissingTargetConcept():
             return "identifier"
@@ -2525,6 +2597,19 @@ def _axis_domain(axis: Axis, system: ReferenceSystem, coord: str = "x") -> Domai
     return Domain(
         axes={coord: axis},
         referencing=(ReferenceSystemConnection(coordinates=(coord,), system=system),),
+    )
+
+
+def _temporal_domain(system: ReferenceSystem) -> Domain:
+    """A one-axis ``t`` domain referenced by ``system`` (isolates the RS checks).
+
+    The custom ``domainType`` satisfies the domainType SHOULD without imposing a
+    well-known type's axis rules.
+    """
+    return Domain(
+        axes={"t": Axis.listed(("2020-01-01T00:00:00Z",))},
+        domain_type="http://example/Custom",
+        referencing=(ReferenceSystemConnection(coordinates=("t",), system=system),),
     )
 
 

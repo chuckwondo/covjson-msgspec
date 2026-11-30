@@ -67,6 +67,7 @@ import msgspec
 from msgspec import UNSET
 
 from covjson_msgspec._bridging import (
+    calendar_name,
     coordinate_identifiers,
     coordinate_systems,
     is_standard_calendar,
@@ -606,6 +607,42 @@ class TemporalMissingCalendar(_Issue, frozen=True, tag="temporal.missing-calenda
         return "temporal reference system must have a 'calendar' member"
 
 
+class TemporalGregorianCalendarForm(
+    _Issue, frozen=True, tag="temporal.gregorian-calendar-form"
+):
+    """A temporal RS writes the Gregorian calendar other than as ``"Gregorian"``.
+
+    Spec 5.2 states it with MUST: "If the Gregorian calender is used, then
+    ``"calendar"`` MUST have the value ``"Gregorian"`` and cannot be a URI." So this
+    is an error (per ADR-0002). A calendar counts as Gregorian when its final path
+    segment, lower-cased, is ``"gregorian"``, the reading the export bridges use to
+    recognize it. So both ``"gregorian"`` and ``".../calendars/Gregorian"`` are
+    reported. CF's ``"standard"`` and ``"proleptic_gregorian"`` are not, because
+    the check does not map another vocabulary onto the spec's name for the
+    calendar.
+    """
+
+    calendar: str
+
+    def __str__(self) -> str:
+        return f"Gregorian calendar must be written 'Gregorian', not {self.calendar!r}"
+
+
+class TemporalTimeScaleNotOmitted(
+    _Issue, frozen=True, tag="temporal.time-scale-not-omitted"
+):
+    """A temporal RS states the UTC time scale, which it must omit.
+
+    Spec 5.2 states it with MUST: "If the time scale is UTC, the ``"timeScale"``
+    member MUST be omitted." So this is an error (per ADR-0002). The spec identifies
+    UTC by the URI ``http://www.opengis.net/def/trs/BIPM/0/UTC`` alone, so exactly
+    that value is reported.
+    """
+
+    def __str__(self) -> str:
+        return "temporal reference system must omit 'timeScale' when it is UTC"
+
+
 class IdentifierMissingTargetConcept(
     _Issue, frozen=True, tag="identifier.missing-target-concept"
 ):
@@ -974,6 +1011,8 @@ Issue = (
     | AxisFormConflict
     | AxisCoordinatesNotOmitted
     | TemporalMissingCalendar
+    | TemporalGregorianCalendarForm
+    | TemporalTimeScaleNotOmitted
     | IdentifierMissingTargetConcept
     | NdArrayShapeRank
     | NdArrayValueCount
@@ -2062,10 +2101,11 @@ def _concept_i18n_issues(
 def _reference_system_issues(
     system: ReferenceSystem, path: tuple[str | int, ...]
 ) -> Iterator[Issue]:
-    """Yield a reference system's required-member and language-tag violations.
+    """Yield a reference system's required-member, member-form, and i18n violations.
 
-    First the required-member MUSTs (Spec 5.2 / 5.3), then the i18n checks
-    (Spec 2), in wire order. The required-member rule is shared with
+    First the required-member MUSTs (Spec 5.2 / 5.3), then a temporal RS's
+    member-form MUSTs (Spec 5.2), then the i18n checks (Spec 2), in wire order.
+    The required-member rule is shared with
     [`refine`][covjson_msgspec.ReferenceSystem.refine] via
     `missing_required_member`, so a system
     that refines to [`OpaqueRS`][covjson_msgspec.OpaqueRS] for a missing required
@@ -2081,7 +2121,8 @@ def _reference_system_issues(
     Yields
     ------
     Issue
-        The system's required-member and language-tag issues, in wire order.
+        The system's required-member, member-form, and language-tag issues, in
+        wire order.
 
     Examples
     --------
@@ -2100,7 +2141,64 @@ def _reference_system_issues(
         case _:
             pass
 
+    yield from _temporal_rs_issues(system, path)
     yield from _reference_system_i18n_issues(system, path)
+
+
+def _temporal_rs_issues(
+    system: ReferenceSystem, path: tuple[str | int, ...]
+) -> Iterator[Issue]:
+    """Yield a temporal RS's calendar-form and time-scale violations (Spec 5.2).
+
+    Two MUSTs constrain how a temporal RS writes its members: the Gregorian
+    calendar is written as the literal ``"Gregorian"``, never another spelling or
+    a URI (`TemporalGregorianCalendarForm`), and the default UTC time scale is
+    never stated (`TemporalTimeScaleNotOmitted`). The checks read the core's
+    fields directly (keyed on ``type_``), not the refined `TemporalRS`, because a
+    temporal RS missing ``calendar`` refines to `OpaqueRS` and its ``timeScale``
+    still needs checking. The missing ``calendar`` itself is the separate
+    required-member error, so the calendar check reads only a present one.
+
+    Parameters
+    ----------
+    system
+        The reference system to check (a `ReferenceSystemConnection.system`).
+    path
+        The reference-token path to ``system``, built via `_ptr` for each issue.
+
+    Yields
+    ------
+    Issue
+        The system's calendar-form and time-scale issues, in wire order.
+
+    Examples
+    --------
+    >>> from covjson_msgspec.referencing import ReferenceSystem
+    >>> utc = "http://www.opengis.net/def/trs/BIPM/0/UTC"
+    >>> system = ReferenceSystem.temporal(calendar="gregorian", time_scale=utc)
+    >>> [i.code for i in _temporal_rs_issues(system, ())]
+    ['temporal.gregorian-calendar-form', 'temporal.time-scale-not-omitted']
+
+    Any other ``type`` does not yield an issue, whatever members it carries:
+
+    >>> custom = ReferenceSystem(type_="ex:CustomRS", calendar="gregorian")
+    >>> list(_temporal_rs_issues(custom, ()))
+    []
+    """
+    if system.type_ != "TemporalRS":
+        return
+
+    if (
+        system.calendar is not None
+        and calendar_name(system.calendar) == "gregorian"
+        and system.calendar != "Gregorian"
+    ):
+        yield TemporalGregorianCalendarForm(
+            at=_ptr(path, "calendar"), calendar=system.calendar
+        )
+
+    if system.time_scale == "http://www.opengis.net/def/trs/BIPM/0/UTC":
+        yield TemporalTimeScaleNotOmitted(at=_ptr(path, "timeScale"))
 
 
 def _reference_system_i18n_issues(
@@ -2194,8 +2292,8 @@ def _validate_domain(
        (`_axis_monotonic_issues`).
     6. `DomainMissingReferencing`, when the domain carries no ``referencing`` in
        scope.
-    7. Each reference system's required-member and language-tag violations
-       (`_reference_system_issues`).
+    7. Each reference system's required-member, temporal member-form, and
+       language-tag violations (`_reference_system_issues`).
 
     Parameters
     ----------
