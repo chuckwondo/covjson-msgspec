@@ -246,6 +246,34 @@ class DomainCompositeCoordinates(
         )
 
 
+class DomainCompositeOrdering(_Issue, frozen=True, tag="domain.composite-ordering"):
+    """The ``composite`` axis's values break the order of their ``t`` coordinate.
+
+    Common Domain Types Sections 2.7 (Trajectory) and 2.8 (Section) state, with
+    an RFC 2119 keyword: "The value ordering of the axis `"composite"` MUST
+    follow the ordering of its `"t"` coordinate as defined in the corresponding
+    reference system." So this is an error (per ADR-0002). Unlike Spec 6.1.1,
+    the sentence does not say "increasing or decreasing". It is read the same
+    way, because this error aborts ``validate(mode="raise")`` and the text does
+    not rule out a trajectory that runs backwards in time (ADR-0011, Amendment
+    (#193)). So only a change of direction is a break, and ``at`` points at the
+    ``t`` component of the value where it happens.
+
+    The domain type's `DomainTypeRule.composite_ordered_by` selects the
+    coordinate, carried here as ``ordered_by``. The `validate`
+    ``axis_order_checker`` that governs a primitive axis decides the order.
+    """
+
+    domain_type: str
+    ordered_by: str
+
+    def __str__(self) -> str:
+        return (
+            f"{self.domain_type} domain composite axis values must follow the "
+            f"ordering of their {self.ordered_by!r} coordinate"
+        )
+
+
 class DomainExtraAxisNotSingle(_Issue, frozen=True, tag="domain.extra-axis-not-single"):
     """A surplus axis outside the domain type's set is multi-valued (MUST be single)."""
 
@@ -997,6 +1025,7 @@ Issue = (
     | DomainAxisNotSingle
     | DomainCompositeDataType
     | DomainCompositeCoordinates
+    | DomainCompositeOrdering
     | DomainExtraAxisNotSingle
     | DomainDuplicateCoordinate
     | DomainMissingReferencing
@@ -1155,12 +1184,15 @@ class ValidationReport(msgspec.Struct, frozen=True):
         raise ValueError(msg)
 
 
-# An axis-ordering policy: given a primitive axis's ``values`` and the reference
-# system governing them (or ``None``), return the index of the first value that
-# breaks the required ordering, or ``None`` for no violation to report. `validate`
-# applies `require_monotonic` by default. Pass an ``axis_order_checker`` to
-# override it (strict monotonicity, a non-standard calendar, or ordering the
-# values the default leaves alone). See `require_monotonic` for the default policy.
+# An axis-ordering policy: given the values to order (a primitive axis's
+# ``values``, or the component of each composite value that a domain type's
+# `DomainTypeRule.composite_ordered_by` selects, with ``()`` standing in for a
+# value without one) and the reference system governing them (or ``None``),
+# return the index of the first value that breaks the required ordering, or
+# ``None`` for no violation to report. `validate` applies `require_monotonic` by
+# default. Pass an ``axis_order_checker`` to override it (strict monotonicity, a
+# non-standard calendar, or ordering the values the default leaves alone). See
+# `require_monotonic` for the default policy.
 AxisOrderChecker = Callable[
     [Sequence[AxisValue], ResolvedReferenceSystem | None], int | None
 ]
@@ -1222,6 +1254,10 @@ class DomainTypeRule(msgspec.Struct, frozen=True):
         these orderings. A tuple of orderings, not a single one, because the spec
         offers alternatives for some types (Trajectory is ``["t","x","y","z"]``
         or ``["t","x","y"]``). Listed in spec order, longer form first.
+    composite_ordered_by
+        If set, the ``"composite"`` axis's values MUST follow the ordering of
+        this coordinate's component (``"t"`` for Trajectory and Section).
+        `validate` checks it only with ``check_values=True``.
     """
 
     required_axes: tuple[str, ...] = ()
@@ -1229,6 +1265,7 @@ class DomainTypeRule(msgspec.Struct, frozen=True):
     single_valued_axes: tuple[str, ...] = ()
     composite_data_type: Literal["tuple", "polygon"] | None = None
     allowed_composite_coordinates: tuple[tuple[str, ...], ...] | None = None
+    composite_ordered_by: str | None = None
 
 
 # Derived from the Common Domain Types specification (linked in the module
@@ -1271,11 +1308,13 @@ DOMAIN_TYPE_RULES: dict[str, DomainTypeRule] = {
         single_valued_axes=("z",),
         composite_data_type="tuple",
         allowed_composite_coordinates=(("t", "x", "y", "z"), ("t", "x", "y")),
+        composite_ordered_by="t",
     ),
     DomainType.SECTION: DomainTypeRule(
         required_axes=("composite", "z"),
         composite_data_type="tuple",
         allowed_composite_coordinates=(("t", "x", "y"),),
+        composite_ordered_by="t",
     ),
     DomainType.POLYGON: DomainTypeRule(
         required_axes=("composite",),
@@ -1346,12 +1385,15 @@ def validate(
         range's ``dataType`` (``range.value-type-mismatch``), categorical codes
         are defined in the parameter's encoding (``range.invalid-category-code``),
         temporal values use a recommended lexical form
-        (``temporal.lexical-form``), and each ordered primitive axis is monotonic
-        (``axis.not-monotonic``). Off by default because it is O(number of
-        values).
+        (``temporal.lexical-form``), each ordered primitive axis is monotonic
+        (``axis.not-monotonic``), and each Trajectory or Section composite axis
+        follows the ordering of its ``t`` (``domain.composite-ordering``). Off by
+        default because it is O(number of values).
     axis_order_checker
-        The policy deciding whether a primitive axis's ``values`` are correctly
-        ordered (only consulted when ``check_values=True``). Defaults to
+        The policy deciding whether a primitive axis's ``values``, or the
+        components of a composite axis that `DomainTypeRule.composite_ordered_by`
+        selects, are correctly ordered (only consulted when
+        ``check_values=True``). Defaults to
         `require_monotonic`, the spec's monotonic MUST read non-strictly over the
         ordered reference systems. Pass a different `AxisOrderChecker` to change it
         (e.g. ``require_monotonic(strict=True)`` to reject equal-adjacent values,
@@ -2288,8 +2330,9 @@ def _validate_domain(
     5. Under ``check_values``, the value-scans: a composite axis value whose
        shape does not match its coordinates (`_axis_composite_issues`), a
        time-axis value outside the Gregorian lexical forms
-       (`_temporal_form_issues`), and a non-monotonic ordered axis
-       (`_axis_monotonic_issues`).
+       (`_temporal_form_issues`), a non-monotonic ordered axis
+       (`_axis_monotonic_issues`), and a composite axis out of the ordering its
+       domain type requires (`_composite_order_issues`).
     6. `DomainMissingReferencing`, when the domain carries no ``referencing`` in
        scope.
     7. Each reference system's required-member, temporal member-form, and
@@ -2352,11 +2395,12 @@ def _validate_domain(
     # document order (`axes` precedes `referencing` on the wire). The effective
     # domain type may come from the Domain itself or, inside a coverage, from the
     # coverage's own domainType (passed in by the caller). An absent or
-    # unrecognized one carries no axis rules.
-    if (
-        domain_type is not None
-        and (rule := DOMAIN_TYPE_RULES.get(domain_type)) is not None
-    ):
+    # unrecognized one carries no axis rules. The rule is looked up once here
+    # because the composite ordering value-scan (`_composite_order_issues`)
+    # reads it too.
+    rule = DOMAIN_TYPE_RULES.get(domain_type) if domain_type is not None else None
+
+    if domain_type is not None and rule is not None:
         yield from _domain_issues(domain, domain_type, rule, path)
 
     # These axis tests are O(1) per axis, so unlike the value-scans below, they run
@@ -2384,6 +2428,17 @@ def _validate_domain(
         yield from _axis_monotonic_issues(
             domain, path, axis_order_checker, systems, resolved
         )
+
+        # Only a domain type whose rule sets `composite_ordered_by` (Trajectory and
+        # Section) requires its composite values to follow a coordinate's order.
+        if (
+            domain_type is not None
+            and rule is not None
+            and (ordered_by := rule.composite_ordered_by) is not None
+        ):
+            yield from _composite_order_issues(
+                domain, domain_type, ordered_by, path, axis_order_checker, systems
+            )
 
     # Spec 6.1: a domain MUST carry `referencing` unless it is a member of a
     # collection that supplies it. `_validate_collection` resolves each member
@@ -3191,6 +3246,165 @@ def _axis_monotonic_issues(
         AxisNotMonotonic(at=_ptr(path, "axes", name, "values", break_index), axis=name)
         for name, break_index in breaks
         if break_index is not None
+    )
+
+
+def _composite_order_issues(
+    domain: Domain,
+    domain_type: str,
+    ordered_by: str,
+    path: tuple[str | int, ...],
+    axis_order_checker: AxisOrderChecker | None,
+    systems: Mapping[str, ResolvedReferenceSystem],
+) -> Iterator[Issue]:
+    """Yield an error when the composite values break their coordinate's order.
+
+    The ``ordered_by`` component is projected out of each tuple
+    (`_component_values`) and handed to the same axis-ordering policy as a
+    primitive axis, with the system governing that coordinate. A break becomes a
+    `DomainCompositeOrdering` error at that component of the breaking value. A
+    value without the component is projected as ``()``, which the default policy
+    skips, so only the ``axis.composite-*`` checks report it.
+
+    Nothing is checked when the domain does not have a ``"tuple"`` composite axis
+    that lists its values and includes the ``ordered_by`` identifier. For
+    Trajectory and Section, ``domain.composite-data-type`` and
+    ``domain.composite-coordinates`` report a wrong data type or a missing ``t``.
+
+    Parameters
+    ----------
+    domain
+        The domain whose ``"composite"`` axis is scanned.
+    domain_type
+        The effective domain type, carried on the finding.
+    ordered_by
+        The coordinate identifier whose component orders the composite values,
+        from the domain type's `DomainTypeRule`.
+    path
+        The reference-token path to ``domain``, built via `_ptr` for each issue.
+    axis_order_checker
+        The axis-ordering policy. ``None`` uses the default (`require_monotonic`).
+    systems
+        The coordinate-to-system index, from `coordinate_systems`.
+
+    Yields
+    ------
+    Issue
+        A `DomainCompositeOrdering` at the ``ordered_by`` component of the first
+        value that breaks the order.
+
+    Examples
+    --------
+    >>> from covjson_msgspec import Axis, Domain
+    >>> from covjson_msgspec.referencing import (
+    ...     ReferenceSystem,
+    ...     ReferenceSystemConnection,
+    ... )
+    >>> dom = Domain(
+    ...     axes={
+    ...         "composite": Axis(
+    ...             values=(
+    ...                 ("2020-01-03", 1.0, 20.0),
+    ...                 ("2020-01-01", 2.0, 21.0),
+    ...                 ("2020-01-02", 3.0, 22.0),
+    ...             ),
+    ...             data_type="tuple",
+    ...             coordinates=("t", "x", "y"),
+    ...         )
+    ...     },
+    ...     referencing=[
+    ...         ReferenceSystemConnection(
+    ...             coordinates=("t",),
+    ...             system=ReferenceSystem.temporal(calendar="Gregorian"),
+    ...         )
+    ...     ],
+    ... )
+    >>> systems = coordinate_systems(dom)
+    >>> issues = _composite_order_issues(dom, "Trajectory", "t", (), None, systems)
+    >>> [issue.at for issue in issues]
+    ['/axes/composite/values/2/0']
+    """
+    composite = domain.axes.get("composite")
+
+    if (
+        composite is None
+        or composite.data_type != "tuple"
+        or (values := composite.values) is None
+        or ordered_by not in (ids := coordinate_identifiers(composite, "composite"))
+    ):
+        return
+
+    index = ids.index(ordered_by)
+    break_index = _axis_break(
+        axis_order_checker,
+        _component_values(values, index),
+        systems.get(ordered_by),
+        None,
+    )
+
+    if break_index is not None:
+        yield DomainCompositeOrdering(
+            at=_ptr(path, "axes", "composite", "values", break_index, index),
+            domain_type=domain_type,
+            ordered_by=ordered_by,
+        )
+
+
+def _component_values(values: Sequence[AxisValue], index: int) -> tuple[AxisValue, ...]:
+    """Project the component at ``index`` out of each composite value.
+
+    Keeps one entry per value, so an axis-ordering policy's break index is also
+    an index into ``values``.
+
+    Parameters
+    ----------
+    values
+        A ``"tuple"`` composite axis's values.
+    index
+        The position of the wanted component inside each tuple.
+
+    Returns
+    -------
+    tuple of AxisValue
+        One entry per value in ``values``: its component at ``index`` when that
+        is a string or a number, or ``()`` for a value without one (not a tuple,
+        or too short to reach ``index``) or with some other component (a JSON
+        ``null`` or a nested array).
+
+    Examples
+    --------
+    >>> _component_values((("2020-01-01", 1.0), ("2020-01-02", 2.0)), 0)
+    ('2020-01-01', '2020-01-02')
+
+    The component need not come first:
+
+    >>> _component_values(((1.0, "2020-01-01"), (2.0, "2020-01-02")), 1)
+    ('2020-01-01', '2020-01-02')
+
+    A bare number, an empty tuple, and a tuple too short to reach ``index`` do
+    not have the component, so each becomes ``()`` in its place:
+
+    >>> _component_values(((1.0, "2020-01-01"), 7.0, (), (2.0,)), 1)
+    ('2020-01-01', (), (), ())
+
+    A bare string is not a tuple, so it is not indexed into as characters:
+
+    >>> _component_values(("2020-01-01",), 0)
+    ((),)
+
+    Decoded JSON leaves a tuple's members untyped, so a ``null`` component is
+    ``None`` and a nested array is a ``list``. Neither is an ``AxisValue``:
+
+    >>> _component_values(((None, 1.0), (["2020-01-02"], 2.0)), 0)
+    ((), ())
+    """
+    return tuple(
+        component
+        if isinstance(value, tuple)
+        and len(value) > index
+        and isinstance(component := value[index], (str, int, float))
+        else ()
+        for value in values
     )
 
 

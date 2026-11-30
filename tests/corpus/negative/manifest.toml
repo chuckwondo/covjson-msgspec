@@ -47,6 +47,10 @@ file = "axis-not-monotonic.json"
 issues = [{ code = "axis.not-monotonic", severity = "error" }]
 
 [[case]]
+file = "domain-composite-ordering.json"
+issues = [{ code = "domain.composite-ordering", severity = "error" }]
+
+[[case]]
 file = "coverage-range-without-parameter.json"
 issues = [{ code = "coverage.range-without-parameter", severity = "error" }]
 
