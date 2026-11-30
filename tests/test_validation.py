@@ -54,6 +54,7 @@ from covjson_msgspec.validation import (
     DomainAxisNotSingle,
     DomainCompositeCoordinates,
     DomainCompositeDataType,
+    DomainCompositeOrdering,
     DomainDuplicateCoordinate,
     DomainExtraAxisNotSingle,
     DomainMissingAxis,
@@ -1749,6 +1750,7 @@ _ISSUE_SAMPLES: tuple[Issue, ...] = (
         expected=(("t", "x", "y"), ("t", "x", "y", "z")),
         actual=("t", "x"),
     ),
+    DomainCompositeOrdering(at="/", domain_type="Trajectory", ordered_by="t"),
     DomainExtraAxisNotSingle(at="/", domain_type="Grid", axis="z"),
     DomainDuplicateCoordinate(at="/", coordinate="x", definitions=("a", "x")),
     DomainMissingReferencing(at="/"),
@@ -1840,7 +1842,7 @@ def test_numeric_axis_monotonicity(
 ) -> None:
     domain = _axis_domain(Axis.listed(values), ReferenceSystem.geographic())
 
-    assert _monotonic_paths(domain) == expected
+    assert _not_monotonic_paths(domain) == expected
 
 
 def test_regular_axis_is_skipped() -> None:
@@ -1849,7 +1851,7 @@ def test_regular_axis_is_skipped() -> None:
     # it the checker would reach `enumerate(None)` and raise.
     domain = _axis_domain(Axis.regular(10.0, 0.0, 5), ReferenceSystem.geographic())
 
-    assert _monotonic_paths(domain) == []
+    assert _not_monotonic_paths(domain) == []
 
 
 def test_numeric_axis_with_nan_is_not_falsely_flagged() -> None:
@@ -1859,22 +1861,22 @@ def test_numeric_axis_with_nan_is_not_falsely_flagged() -> None:
     increasing = _axis_domain(
         Axis.listed((1.0, 2.0, float("nan"), 3.0)), ReferenceSystem.geographic()
     )
-    assert _monotonic_paths(increasing) == []
+    assert _not_monotonic_paths(increasing) == []
 
     reversal = _axis_domain(
         Axis.listed((float("nan"), 1.0, 3.0, 2.0)), ReferenceSystem.geographic()
     )
-    assert _monotonic_paths(reversal) == ["/axes/x/values/3"]
+    assert _not_monotonic_paths(reversal) == ["/axes/x/values/3"]
 
 
 def test_strict_checker_flags_equal_adjacent_values() -> None:
     domain = _axis_domain(Axis.listed((0.0, 0.0, 1.0)), ReferenceSystem.geographic())
 
     # The default is non-strict, so equal-adjacent values pass.
-    assert _monotonic_paths(domain) == []
+    assert _not_monotonic_paths(domain) == []
 
     # A strict checker treats the repeat as a break, at the second value.
-    assert _monotonic_paths(domain, require_monotonic(strict=True)) == [
+    assert _not_monotonic_paths(domain, require_monotonic(strict=True)) == [
         "/axes/x/values/1"
     ]
 
@@ -1892,7 +1894,7 @@ def test_time_axis_reversal_is_flagged() -> None:
         coord="t",
     )
 
-    assert _monotonic_paths(domain) == ["/axes/t/values/2"]
+    assert _not_monotonic_paths(domain) == ["/axes/t/values/2"]
 
 
 def test_time_axis_ordered_by_instant_not_string() -> None:
@@ -1911,7 +1913,7 @@ def test_time_axis_ordered_by_instant_not_string() -> None:
         coord="t",
     )
 
-    assert _monotonic_paths(domain) == []
+    assert _not_monotonic_paths(domain) == []
 
 
 def test_non_standard_calendar_time_axis_is_skipped() -> None:
@@ -1927,7 +1929,7 @@ def test_non_standard_calendar_time_axis_is_skipped() -> None:
         coord="t",
     )
 
-    assert _monotonic_paths(domain) == []
+    assert _not_monotonic_paths(domain) == []
 
 
 def test_mixed_awareness_time_axis_is_skipped() -> None:
@@ -1940,7 +1942,7 @@ def test_mixed_awareness_time_axis_is_skipped() -> None:
         coord="t",
     )
 
-    assert _monotonic_paths(domain) == []
+    assert _not_monotonic_paths(domain) == []
 
 
 def test_malformed_temporal_value_is_not_double_reported() -> None:
@@ -1964,7 +1966,7 @@ def test_identifier_axis_with_integer_codes_is_not_flagged() -> None:
     ids = ReferenceSystem.identifier(target_concept=Concept(label=i18n("class")))
     domain = _axis_domain(Axis.listed((3, 1, 2)), ids, coord="c")
 
-    assert _monotonic_paths(domain) == []
+    assert _not_monotonic_paths(domain) == []
 
 
 def test_axis_without_reference_system_is_skipped() -> None:
@@ -1972,7 +1974,7 @@ def test_axis_without_reference_system_is_skipped() -> None:
     # numeric axis with no system in scope is not flagged.
     domain = Domain(axes={"x": Axis.listed((0.0, 2.0, 1.0))})
 
-    assert _monotonic_paths(domain) == []
+    assert _not_monotonic_paths(domain) == []
 
 
 def test_custom_axis_order_checker_overrides_the_default() -> None:
@@ -1996,7 +1998,195 @@ def test_custom_axis_order_checker_overrides_the_default() -> None:
     ids = ReferenceSystem.identifier(target_concept=Concept(label=i18n("class")))
     domain = _axis_domain(Axis.listed((3, 2, 5)), ids, coord="c")
 
-    assert _monotonic_paths(domain, strictly_descending) == ["/axes/c/values/2"]
+    assert _not_monotonic_paths(domain, strictly_descending) == ["/axes/c/values/2"]
+
+
+@pytest.mark.parametrize(
+    ("times", "expected"),
+    [
+        (("2020-01-01T00:00:00Z", "2020-01-02T00:00:00Z", "2020-01-03T00:00:00Z"), []),
+        (("2020-01-03T00:00:00Z", "2020-01-02T00:00:00Z", "2020-01-01T00:00:00Z"), []),
+        (
+            ("2020-01-03T00:00:00Z", "2020-01-01T00:00:00Z", "2020-01-02T00:00:00Z"),
+            ["/axes/composite/values/2/0"],
+        ),
+    ],
+    ids=["monotonic-increasing", "monotonic-decreasing", "non-monotonic"],
+)
+def test_trajectory_composite_follows_its_t_ordering(
+    times: tuple[str, ...], expected: list[str]
+) -> None:
+    """A Trajectory's composite values must stay in the order of their ``t``.
+
+    Common Domain Types Section 2.7 requires it. Read like Spec 6.1.1's
+    "increasing or decreasing", a trajectory may run backwards in time
+    throughout, so only a change of direction is flagged, at the ``t`` component
+    that breaks the order. Without the check, a zigzag in time validates cleanly.
+    """
+    domain = _composite_domain(
+        "Trajectory", tuple((t, float(i), 20.0) for i, t in enumerate(times))
+    )
+
+    assert _composite_ordering_paths(domain) == expected
+
+
+def test_section_composite_t_reversal_is_flagged() -> None:
+    """Common Domain Types Section 2.8 states the Trajectory ordering rule again.
+
+    The break is a domain-type finding that carries the type and the ordering
+    coordinate, and it is not also filed as an ``axis.*`` finding. Guards against
+    the check applying to Trajectory alone.
+    """
+    domain = _composite_domain(
+        "Section",
+        (
+            ("2020-01-03T00:00:00Z", 1.0, 20.0),
+            ("2020-01-01T00:00:00Z", 2.0, 21.0),
+            ("2020-01-02T00:00:00Z", 3.0, 22.0),
+        ),
+    )
+
+    issues = validate(domain, check_values=True).issues
+
+    assert [i for i in issues if isinstance(i, DomainCompositeOrdering)] == [
+        DomainCompositeOrdering(
+            at="/axes/composite/values/2/0", domain_type="Section", ordered_by="t"
+        )
+    ]
+    assert "axis.not-monotonic" not in {i.code for i in issues}
+
+
+def test_composite_t_ordering_is_skipped_for_an_unregistered_domain_type() -> None:
+    """Only a domain type whose rule sets ``composite_ordered_by`` is checked.
+
+    The ordering MUST is stated for Trajectory and Section alone, so a custom
+    domain type with a ``t`` in its composite is not held to it. Guards against
+    flagging every tuple axis that includes ``t``, which would abort
+    ``mode="raise"`` on a document the spec does not constrain.
+    """
+    domain = _composite_domain(
+        "https://example.org/Flight",
+        (
+            ("2020-01-03T00:00:00Z", 1.0, 20.0),
+            ("2020-01-01T00:00:00Z", 2.0, 21.0),
+            ("2020-01-02T00:00:00Z", 3.0, 22.0),
+        ),
+    )
+
+    assert _composite_ordering_paths(domain) == []
+
+
+def test_composite_t_ordering_follows_the_axis_order_checker() -> None:
+    """The injected ``axis_order_checker`` governs the composite ``t`` too.
+
+    A strict checker flags a repeated time the default accepts, and a checker
+    that never reports silences a real reversal. Guards against the composite
+    check bypassing the seam that governs every other axis.
+    """
+    repeat = _composite_domain(
+        "Trajectory",
+        (
+            ("2020-01-01T00:00:00Z", 1.0, 20.0),
+            ("2020-01-01T00:00:00Z", 2.0, 21.0),
+            ("2020-01-02T00:00:00Z", 3.0, 22.0),
+        ),
+    )
+    zigzag = _composite_domain(
+        "Trajectory",
+        (
+            ("2020-01-03T00:00:00Z", 1.0, 20.0),
+            ("2020-01-01T00:00:00Z", 2.0, 21.0),
+            ("2020-01-02T00:00:00Z", 3.0, 22.0),
+        ),
+    )
+
+    assert _composite_ordering_paths(repeat, require_monotonic(strict=True)) == [
+        "/axes/composite/values/1/0"
+    ]
+    assert _composite_ordering_paths(zigzag) == ["/axes/composite/values/2/0"]
+    assert _composite_ordering_paths(zigzag, lambda values, system: None) == []
+
+
+def test_malformed_composite_values_keep_the_break_index() -> None:
+    """A malformed composite value is skipped without shifting the pointer.
+
+    An empty tuple and a bare number have no ``t`` component, and the
+    ``axis.composite-*`` checks report them. The reversal after them is still
+    flagged at its own index, not at its position among the well-formed values.
+    """
+    domain = _composite_domain(
+        "Trajectory",
+        (
+            ("2020-01-03T00:00:00Z", 1.0, 20.0),
+            (),
+            7.0,
+            ("2020-01-01T00:00:00Z", 2.0, 21.0),
+            ("2020-01-02T00:00:00Z", 3.0, 22.0),
+        ),
+    )
+
+    assert _composite_ordering_paths(domain) == ["/axes/composite/values/4/0"]
+
+
+def test_composite_t_is_found_by_its_identifier() -> None:
+    """The ``t`` component is located by ``coordinates``, not assumed first.
+
+    A Trajectory whose identifiers are out of spec order draws
+    ``domain.composite-coordinates``, and its time order is still checked at the
+    ``t`` component's real position.
+    """
+    domain = _composite_domain(
+        "Trajectory",
+        (
+            (1.0, 20.0, "2020-01-03T00:00:00Z"),
+            (2.0, 21.0, "2020-01-01T00:00:00Z"),
+            (3.0, 22.0, "2020-01-02T00:00:00Z"),
+        ),
+        coordinates=("x", "y", "t"),
+    )
+
+    assert _composite_ordering_paths(domain) == ["/axes/composite/values/2/2"]
+
+
+def test_composite_without_t_is_skipped() -> None:
+    """A Trajectory composite that lacks ``t`` has no time order to check.
+
+    ``domain.composite-coordinates`` reports the missing identifier. Guards
+    against the projection failing to find ``t`` and raising.
+    """
+    domain = _composite_domain(
+        "Trajectory", ((2.0, 21.0), (1.0, 20.0), (3.0, 22.0)), coordinates=("x", "y")
+    )
+
+    assert _composite_ordering_paths(domain) == []
+
+
+def test_composite_checker_receives_only_axis_values() -> None:
+    """A custom checker receives only ``AxisValue`` components, as it is typed.
+
+    Decoded from JSON, a ``null`` or nested-array ``t`` component is ``None`` or
+    a ``list``, outside ``Sequence[AxisValue]``. Guards against handing those to
+    a caller's checker, which trusts the declared type.
+    """
+    domain = msgspec.json.decode(
+        b'{"type": "Domain", "domainType": "Trajectory",'
+        b' "axes": {"composite": {"dataType": "tuple", "coordinates": ["t", "x", "y"],'
+        b' "values": [["2020-01-01", 1, 2], [null, 2, 3], [["2020-01-02"], 3, 4]]}},'
+        b' "referencing": [{"coordinates": ["t"],'
+        b' "system": {"type": "TemporalRS", "calendar": "Gregorian"}}]}',
+        type=Domain,
+    )
+    received: list[AxisValue] = []
+
+    def spy(
+        values: Sequence[AxisValue], system: ResolvedReferenceSystem | None
+    ) -> int | None:
+        received.extend(values)
+        return None
+
+    validate(domain, check_values=True, axis_order_checker=spy)
+
+    assert received == ["2020-01-01", (), ()]
 
 
 def test_tuple_axis_arity_mismatch_is_reported() -> None:
@@ -2533,6 +2723,7 @@ def _describe(issue: Issue) -> str:
             | DomainAxisNotSingle()
             | DomainCompositeDataType()
             | DomainCompositeCoordinates()
+            | DomainCompositeOrdering()
             | DomainExtraAxisNotSingle()
             | DomainDuplicateCoordinate()
             | DomainMissingReferencing()
@@ -2600,6 +2791,33 @@ def _axis_domain(axis: Axis, system: ReferenceSystem, coord: str = "x") -> Domai
     )
 
 
+def _composite_domain(
+    domain_type: str,
+    values: tuple[AxisValue, ...],
+    coordinates: tuple[str, ...] = ("t", "x", "y"),
+) -> Domain:
+    """A ``composite`` domain with ``t`` on a Gregorian ``TemporalRS``.
+
+    The single-valued ``z`` axis satisfies both Trajectory (which MAY have one)
+    and Section (which MUST).
+    """
+    return Domain(
+        axes={
+            "composite": Axis(
+                values=values, data_type="tuple", coordinates=coordinates
+            ),
+            "z": Axis.listed((5.0,)),
+        },
+        domain_type=domain_type,
+        referencing=(
+            ReferenceSystemConnection(
+                coordinates=("t",),
+                system=ReferenceSystem.temporal(calendar="Gregorian"),
+            ),
+        ),
+    )
+
+
 def _temporal_domain(system: ReferenceSystem) -> Domain:
     """A one-axis ``t`` domain referenced by ``system`` (isolates the RS checks).
 
@@ -2613,9 +2831,17 @@ def _temporal_domain(system: ReferenceSystem) -> Domain:
     )
 
 
-def _monotonic_paths(
+def _not_monotonic_paths(
     domain: Domain, checker: AxisOrderChecker | None = None
 ) -> list[str]:
     """The ``at`` pointers of the domain's ``axis.not-monotonic`` issues."""
     issues = validate(domain, check_values=True, axis_order_checker=checker).issues
     return [i.at for i in issues if i.code == "axis.not-monotonic"]
+
+
+def _composite_ordering_paths(
+    domain: Domain, checker: AxisOrderChecker | None = None
+) -> list[str]:
+    """The ``at`` pointers of the domain's ``domain.composite-ordering`` issues."""
+    issues = validate(domain, check_values=True, axis_order_checker=checker).issues
+    return [i.at for i in issues if i.code == "domain.composite-ordering"]

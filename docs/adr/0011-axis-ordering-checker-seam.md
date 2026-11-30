@@ -158,3 +158,44 @@ does not recognize defines a natural ordering, and over-flagging aborts
 which is the escape hatch this ADR exists to provide.
 
 [ADR-0017]: 0017-reference-systems-permissive-core-projection.md
+
+## Amendment (#193): the composite axis of Trajectory and Section
+
+The Decision covers primitive axes only. Common Domain Types Sections 2.7
+(Trajectory) and 2.8 (Section) state a second ordering rule, with an RFC 2119
+keyword. Spec text from `covjson/specification@2061005` (`domain-types.md`):
+
+> The value ordering of the axis `"composite"` MUST follow the ordering of its
+> `"t"` coordinate as defined in the corresponding reference system.
+
+The check now covers that rule too, through the same seam:
+
+- **Which domains.** `DomainTypeRule` gains `composite_ordered_by`, set to
+  `"t"` for Trajectory and Section. Only a domain type whose rule sets it is
+  checked, because the spec states the rule for those two types alone. A caller
+  who registers a custom type in `DOMAIN_TYPE_RULES` can opt in.
+- **What the seam receives.** The `t` component of each composite value,
+  located through `coordinates`, with the system governing `t`. A value without
+  that component is passed as `()`, so the returned index stays an index into
+  the composite values, and the default policy skips it. The `AxisOrderChecker`
+  signature does not change.
+- **Direction.** Either direction conforms, as on a primitive axis. Unlike
+  Section 6.1.1, the sentence does not say "increasing or decreasing", but it
+  does not say increasing either. [covjson/specification#10] points both ways:
+  it opens by wishing for "monotonically increasing in case of times for
+  trajectories or point series", then settles point series as "increasing or
+  decreasing". This ADR's conservative default applies, because the error
+  aborts `validate(mode="raise")`. An increasing-only reading would also break
+  the contract that `axis_order_checker=None` behaves as `require_monotonic()`,
+  because passing `require_monotonic()` explicitly would then accept a reversed
+  trajectory that the default rejects.
+- **The finding.** A break is reported as its own error,
+  `domain.composite-ordering`, carrying `domain_type` and `ordered_by`, not as
+  `axis.not-monotonic`. An issue code's category is the object whose rule was
+  broken, and this rule is the domain type's, like the two other
+  `DomainTypeRule` rules about the composite axis (`domain.composite-data-type`
+  and `domain.composite-coordinates`). `at` points at the `t` component of the
+  breaking value (`/axes/composite/values/2/0`), not the whole tuple, as a
+  primitive axis's finding points at the value that breaks the order.
+
+[covjson/specification#10]: https://github.com/covjson/specification/issues/10
