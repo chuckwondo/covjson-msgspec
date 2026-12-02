@@ -9,6 +9,10 @@
   },
   "domainType": "Trajectory",
   "referencing": [
-    { "coordinates": ["x", "y"], "system": { "type": "GeographicCRS" } }
+    { "coordinates": ["x", "y"], "system": { "type": "GeographicCRS" } },
+    {
+      "coordinates": ["t"],
+      "system": { "type": "TemporalRS", "calendar": "Gregorian" }
+    }
   ]
 }

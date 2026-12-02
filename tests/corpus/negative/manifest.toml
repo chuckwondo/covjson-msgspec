@@ -51,6 +51,14 @@ file = "domain-composite-ordering.json"
 issues = [{ code = "domain.composite-ordering", severity = "error" }]
 
 [[case]]
+file = "domain-coordinate-referencing-kind.json"
+issues = [{ code = "domain.coordinate-referencing-kind", severity = "error" }]
+
+[[case]]
+file = "domain-coordinate-not-referenced.json"
+issues = [{ code = "domain.coordinate-not-referenced", severity = "error" }]
+
+[[case]]
 file = "coverage-range-without-parameter.json"
 issues = [{ code = "coverage.range-without-parameter", severity = "error" }]
 

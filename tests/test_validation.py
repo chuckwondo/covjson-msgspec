@@ -55,6 +55,8 @@ from covjson_msgspec.validation import (
     DomainCompositeCoordinates,
     DomainCompositeDataType,
     DomainCompositeOrdering,
+    DomainCoordinateNotReferenced,
+    DomainCoordinateReferencingKind,
     DomainDuplicateCoordinate,
     DomainExtraAxisNotSingle,
     DomainMissingAxis,
@@ -1013,6 +1015,342 @@ def test_url_reference_domain_skips_referencing_but_not_parameters() -> None:
     assert "coverage.missing-parameters" in codes
 
 
+def test_coordinate_referencing_kind_points_at_the_connection_entry() -> None:
+    """A ``t`` referenced by a spatial CRS is flagged at the entry that lists it.
+
+    Common Domain Types Section 2 requires a temporal system for ``t``. The
+    pointer names the connection entry, where the fix goes, rather than the
+    axis, which is fine as it is.
+    """
+    domain = Domain(
+        axes={
+            "x": Axis.listed((1.0,)),
+            "y": Axis.listed((2.0,)),
+            "t": Axis.listed(("2020-01-01T00:00:00Z",)),
+        },
+        domain_type="PointSeries",
+        referencing=(
+            ReferenceSystemConnection(
+                coordinates=("x", "y"), system=ReferenceSystem.geographic()
+            ),
+            ReferenceSystemConnection(
+                coordinates=("t",), system=ReferenceSystem.geographic()
+            ),
+        ),
+    )
+
+    assert validate(domain).issues == (
+        DomainCoordinateReferencingKind(
+            at="/referencing/1/coordinates/0",
+            domain_type="PointSeries",
+            coordinate="t",
+            expected_types=("TemporalRS",),
+            system_type="GeographicCRS",
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("coordinate", "system", "expected_types"),
+    [
+        (
+            "x",
+            ReferenceSystem.temporal(calendar="Gregorian"),
+            ("GeographicCRS", "ProjectedCRS"),
+        ),
+        ("x", ReferenceSystem.vertical(), ("GeographicCRS", "ProjectedCRS")),
+        (
+            "x",
+            ReferenceSystem.identifier(
+                target_concept=Concept(label={"en": "land cover"})
+            ),
+            ("GeographicCRS", "ProjectedCRS"),
+        ),
+        ("z", ReferenceSystem.projected(), ("GeographicCRS", "VerticalCRS")),
+        (
+            "z",
+            ReferenceSystem.temporal(calendar="Gregorian"),
+            ("GeographicCRS", "VerticalCRS"),
+        ),
+        ("x", ReferenceSystem(type_="TemporalRS"), ("GeographicCRS", "ProjectedCRS")),
+    ],
+    ids=[
+        "x-on-temporal",
+        "x-on-vertical",
+        "x-on-identifier",
+        "z-on-projected",
+        "z-on-temporal",
+        "x-on-calendarless-temporal",
+    ],
+)
+def test_coordinate_referencing_kind_flags_each_wrong_kind(
+    coordinate: str, system: ReferenceSystem, expected_types: tuple[str, ...]
+) -> None:
+    """Each known system of the wrong kind for a reserved coordinate is flagged.
+
+    ``x`` and ``y`` need a horizontal CRS and ``z`` a vertical-capable one, so a
+    VerticalCRS on ``x`` or a ProjectedCRS on ``z`` is wrong too, not only the
+    spatial/temporal swap. A TemporalRS missing its ``calendar`` is still
+    temporal by its stored ``type``, though ``refine()`` would call it opaque.
+    """
+    issues = validate(_wired_grid(coordinate, system)).issues
+
+    assert [
+        (i.at, i.coordinate, i.expected_types, i.system_type)
+        for i in issues
+        if isinstance(i, DomainCoordinateReferencingKind)
+    ] == [("/referencing/1/coordinates/0", coordinate, expected_types, system.type_)]
+
+
+@pytest.mark.parametrize(
+    ("coordinate", "system"),
+    [
+        ("z", ReferenceSystem.geographic()),
+        ("x", ReferenceSystem.projected()),
+        ("x", ReferenceSystem(type_="uor:HEALPixRS")),
+        ("c", ReferenceSystem.temporal(calendar="Gregorian")),
+    ],
+    ids=["z-on-geographic", "x-on-projected", "x-on-custom", "c-on-temporal"],
+)
+def test_coordinate_referencing_kind_accepts_a_matching_or_unknown_system(
+    coordinate: str, system: ReferenceSystem
+) -> None:
+    """A matching system, a custom one, or an unreserved coordinate passes.
+
+    A GeographicCRS may carry height, so it can reference ``z``. A custom
+    (Spec 7.2) type's kind is unknown, so flagging it would reject a document
+    that may conform. ``c`` is not one of the identifiers Section 2 reserves.
+    """
+    assert validate(_wired_grid(coordinate, system)).issues == ()
+
+
+def test_coordinate_referencing_kind_flags_a_coordinate_no_axis_defines() -> None:
+    """A connection wiring ``z`` to a temporal system is wrong without a ``z`` axis.
+
+    The connection itself states what references ``z``, so the check reads the
+    connections alone. That is also what lets it run on a collection's own
+    ``referencing``, where no axes are in hand.
+    """
+    domain = Domain(
+        axes={"x": Axis.listed((1.0,)), "y": Axis.listed((2.0,))},
+        domain_type="Grid",
+        referencing=(
+            ReferenceSystemConnection(
+                coordinates=("x", "y"), system=ReferenceSystem.geographic()
+            ),
+            ReferenceSystemConnection(
+                coordinates=("z",),
+                system=ReferenceSystem.temporal(calendar="Gregorian"),
+            ),
+        ),
+    )
+    issues = validate(domain).issues
+
+    assert [
+        (i.at, i.coordinate)
+        for i in issues
+        if isinstance(i, DomainCoordinateReferencingKind)
+    ] == [("/referencing/1/coordinates/0", "z")]
+
+
+def test_coordinate_referencing_kind_flags_only_the_wrong_connection() -> None:
+    """When ``t`` is listed twice, only the connection of the wrong kind is flagged.
+
+    Guards against judging a coordinate by one system per identifier (the last
+    connection wins in a coordinate-to-system lookup), which would miss this
+    entry or flag the right one.
+    """
+    domain = Domain(
+        axes={
+            "x": Axis.listed((1.0,)),
+            "y": Axis.listed((2.0,)),
+            "t": Axis.listed(("2020-01-01T00:00:00Z",)),
+        },
+        domain_type="PointSeries",
+        referencing=(
+            ReferenceSystemConnection(
+                coordinates=("x", "y", "t"), system=ReferenceSystem.geographic()
+            ),
+            ReferenceSystemConnection(
+                coordinates=("t",),
+                system=ReferenceSystem.temporal(calendar="Gregorian"),
+            ),
+        ),
+    )
+    issues = validate(domain).issues
+
+    assert [i.at for i in issues if isinstance(i, DomainCoordinateReferencingKind)] == [
+        "/referencing/0/coordinates/2"
+    ]
+
+
+def test_coordinate_referencing_kind_follows_the_coverage_domain_type() -> None:
+    """A domain with no type of its own is checked under its coverage's type.
+
+    Guards against gating on the domain's own ``domainType`` rather than the
+    effective one.
+    """
+    coverage = Coverage(
+        domain=Domain(
+            axes={
+                "x": Axis.listed((1.0,)),
+                "y": Axis.listed((2.0,)),
+                "t": Axis.listed(("2020-01-01T00:00:00Z",)),
+            },
+            referencing=(
+                ReferenceSystemConnection(
+                    coordinates=("x", "y", "t"), system=ReferenceSystem.geographic()
+                ),
+            ),
+        ),
+        domain_type="PointSeries",
+        ranges={},
+        parameters={},
+    )
+    codes = {i.code for i in validate(coverage).issues}
+
+    assert "domain.coordinate-referencing-kind" in codes
+
+
+def test_coordinate_not_referenced_points_at_the_axis() -> None:
+    """Each reserved coordinate that no connection lists is flagged at its axis.
+
+    Common Domain Types Section 2 requires ``x`` and ``y`` to be referenced by a
+    spatial CRS, so a Grid whose only connection references ``t`` gets one
+    finding per spatial axis.
+    """
+    domain = Domain(
+        axes={
+            "x": Axis.listed((1.0,)),
+            "y": Axis.listed((2.0,)),
+            "t": Axis.listed(("2020-01-01T00:00:00Z",)),
+        },
+        domain_type="Grid",
+        referencing=(
+            ReferenceSystemConnection(
+                coordinates=("t",),
+                system=ReferenceSystem.temporal(calendar="Gregorian"),
+            ),
+        ),
+    )
+
+    assert validate(domain).issues == (
+        DomainCoordinateNotReferenced(
+            at="/axes/x",
+            domain_type="Grid",
+            coordinate="x",
+            expected_types=("GeographicCRS", "ProjectedCRS"),
+        ),
+        DomainCoordinateNotReferenced(
+            at="/axes/y",
+            domain_type="Grid",
+            coordinate="y",
+            expected_types=("GeographicCRS", "ProjectedCRS"),
+        ),
+    )
+
+
+def test_coordinate_not_referenced_points_into_a_composite() -> None:
+    """A composite's unreferenced ``t`` is flagged at its ``coordinates`` entry.
+
+    A composite axis defines several identifiers, so the axis alone would not
+    say which one lacks a reference system.
+    """
+    domain = Domain(
+        axes={
+            "composite": Axis.tuple_(
+                [("2020-01-01T00:00:00Z", 1.0, 2.0)], coordinates=("t", "x", "y")
+            ),
+        },
+        domain_type="Trajectory",
+        referencing=(
+            ReferenceSystemConnection(
+                coordinates=("x", "y"), system=ReferenceSystem.geographic()
+            ),
+        ),
+    )
+    issues = validate(domain).issues
+
+    assert [i.at for i in issues if isinstance(i, DomainCoordinateNotReferenced)] == [
+        "/axes/composite/coordinates/0"
+    ]
+
+
+def test_coordinate_not_referenced_reports_each_definition() -> None:
+    """An identifier defined by two axes is flagged at each definition.
+
+    The fix for each site may differ (reference it, or stop redefining it), so
+    one finding per identifier would hide the second site.
+    """
+    domain = Domain(
+        axes={
+            "x": Axis.listed((1.0,)),
+            "lon": Axis(values=(1.0,), coordinates=("x",)),
+            "y": Axis.listed((2.0,)),
+        },
+        domain_type="Grid",
+        referencing=(
+            ReferenceSystemConnection(
+                coordinates=("y",), system=ReferenceSystem.geographic()
+            ),
+        ),
+    )
+    issues = validate(domain).issues
+
+    assert [i.at for i in issues if isinstance(i, DomainCoordinateNotReferenced)] == [
+        "/axes/x",
+        "/axes/lon/coordinates/0",
+    ]
+
+
+def test_coordinate_not_referenced_stays_quiet_without_referencing() -> None:
+    """A domain without ``referencing`` gets only ``domain.missing-referencing``.
+
+    Guards against repeating that one missing member as a finding per reserved
+    coordinate.
+    """
+    domain = Domain(
+        axes={
+            "x": Axis.listed((1.0,)),
+            "y": Axis.listed((2.0,)),
+            "t": Axis.listed(("2020-01-01T00:00:00Z",)),
+        },
+        domain_type="PointSeries",
+    )
+
+    assert [i.code for i in validate(domain).issues] == ["domain.missing-referencing"]
+
+
+@pytest.mark.parametrize("domain_type", ["uor:Swath", None], ids=["custom", "absent"])
+def test_coordinate_referencing_needs_a_registered_domain_type(
+    domain_type: str | None,
+) -> None:
+    """Without a registered domain type, the reserved identifiers mean nothing.
+
+    Section 2 states its rules for the spec's own domain types, so a custom or
+    absent ``domainType`` leaves ``z`` unreferenced and ``t`` on a spatial CRS
+    without either finding.
+    """
+    domain = Domain(
+        axes={
+            "x": Axis.listed((1.0,)),
+            "y": Axis.listed((2.0,)),
+            "z": Axis.listed((3.0,)),
+            "t": Axis.listed((4.0,)),
+        },
+        domain_type=domain_type,
+        referencing=(
+            ReferenceSystemConnection(
+                coordinates=("x", "y", "t"), system=ReferenceSystem.geographic()
+            ),
+        ),
+    )
+    codes = {i.code for i in validate(domain).issues}
+
+    assert "domain.coordinate-not-referenced" not in codes
+    assert "domain.coordinate-referencing-kind" not in codes
+
+
 def test_tiled_ndarray_tile_shape_too_large() -> None:
     arr = TiledNdArray(
         data_type="float",
@@ -1454,20 +1792,33 @@ def test_i18n_invalid_tag_in_category_label() -> None:
 def test_i18n_invalid_tag_in_identifier_rs_description() -> None:
     # Only an identifier RS carries a ``description`` (Spec 5.3). The CRS types do
     # not (Spec 5.1), so this is the reference-system ``description`` i18n path.
+    # The identifier RS references an extra ``c`` axis, because a Point's ``x``
+    # and ``y`` need a horizontal CRS (Common Domain Types Section 2).
     ref = (
         ReferenceSystemConnection(
-            coordinates=("x", "y"),
+            coordinates=("x", "y"), system=ReferenceSystem.geographic()
+        ),
+        ReferenceSystemConnection(
+            coordinates=("c",),
             system=ReferenceSystem.identifier(
                 target_concept=Concept(label={"en": "land cover"}),
                 description={"en_US": "WGS 84"},
             ),
         ),
     )
-    domain = Domain.point(x=Axis.listed((1.0,)), y=Axis.listed((2.0,)), referencing=ref)
+    domain = Domain(
+        axes={
+            "x": Axis.listed((1.0,)),
+            "y": Axis.listed((2.0,)),
+            "c": Axis.listed(("forest",)),
+        },
+        domain_type="Point",
+        referencing=ref,
+    )
     (issue,) = validate(domain).issues
 
     assert issue.code == "i18n.invalid-language-tag"
-    assert issue.at == "/referencing/0/system/description/en_US"
+    assert issue.at == "/referencing/1/system/description/en_US"
 
 
 @pytest.mark.parametrize(
@@ -1753,7 +2104,20 @@ _ISSUE_SAMPLES: tuple[Issue, ...] = (
     DomainCompositeOrdering(at="/", domain_type="Trajectory", ordered_by="t"),
     DomainExtraAxisNotSingle(at="/", domain_type="Grid", axis="z"),
     DomainDuplicateCoordinate(at="/", coordinate="x", definitions=("a", "x")),
+    DomainCoordinateNotReferenced(
+        at="/",
+        domain_type="Grid",
+        coordinate="x",
+        expected_types=("GeographicCRS", "ProjectedCRS"),
+    ),
     DomainMissingReferencing(at="/"),
+    DomainCoordinateReferencingKind(
+        at="/",
+        domain_type="Grid",
+        coordinate="x",
+        expected_types=("GeographicCRS", "ProjectedCRS"),
+        system_type="VerticalCRS",
+    ),
     DomainMissingDomainType(at="/"),
     AxisNotMonotonic(at="/", axis="x"),
     AxisCompositeValueShape(at="/", axis="composite", data_type="tuple"),
@@ -2726,7 +3090,9 @@ def _describe(issue: Issue) -> str:
             | DomainCompositeOrdering()
             | DomainExtraAxisNotSingle()
             | DomainDuplicateCoordinate()
+            | DomainCoordinateNotReferenced()
             | DomainMissingReferencing()
+            | DomainCoordinateReferencingKind()
             | DomainMissingDomainType()
         ):
             return "domain"
@@ -2788,6 +3154,26 @@ def _axis_domain(axis: Axis, system: ReferenceSystem, coord: str = "x") -> Domai
     return Domain(
         axes={coord: axis},
         referencing=(ReferenceSystemConnection(coordinates=(coord,), system=system),),
+    )
+
+
+def _wired_grid(coordinate: str, system: ReferenceSystem) -> Domain:
+    """A Grid wiring ``coordinate`` alone to ``system``, at index 1 of referencing.
+
+    The ``x``, ``y``, and ``z`` axes other than ``coordinate`` share a geographic
+    CRS at index 0. An unreserved ``coordinate`` gets an axis of its own.
+    """
+    others = tuple(name for name in ("x", "y", "z") if name != coordinate)
+
+    return Domain(
+        axes={name: Axis.listed((1.0,)) for name in (*others, coordinate)},
+        domain_type="Grid",
+        referencing=(
+            ReferenceSystemConnection(
+                coordinates=others, system=ReferenceSystem.geographic()
+            ),
+            ReferenceSystemConnection(coordinates=(coordinate,), system=system),
+        ),
     )
 
 

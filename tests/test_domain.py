@@ -69,7 +69,13 @@ def test_trajectory_uses_composite_axis() -> None:
 
 def test_multipoint_builder_validates_clean() -> None:
     composite = Axis.tuple_([(1.0, 2.0), (3.0, 4.0)], coordinates=("x", "y"))
-    dom = Domain.multipoint(composite, t=Axis.listed(("2020-01-01",)), referencing=_REF)
+    ref = (
+        *_REF,
+        ReferenceSystemConnection(
+            coordinates=("t",), system=ReferenceSystem.temporal(calendar="Gregorian")
+        ),
+    )
+    dom = Domain.multipoint(composite, t=Axis.listed(("2020-01-01",)), referencing=ref)
 
     assert dom.domain_type == "MultiPoint"
     assert set(dom.axes) == {"composite", "t"}
@@ -79,8 +85,14 @@ def test_multipoint_builder_validates_clean() -> None:
 
 def test_multipoint_series_builder_validates_clean() -> None:
     composite = Axis.tuple_([(1.0, 2.0)], coordinates=("x", "y"))
+    ref = (
+        *_REF,
+        ReferenceSystemConnection(
+            coordinates=("t",), system=ReferenceSystem.temporal(calendar="Gregorian")
+        ),
+    )
     dom = Domain.multipoint_series(
-        composite, Axis.listed(("2020-01-01", "2020-01-02")), referencing=_REF
+        composite, Axis.listed(("2020-01-01", "2020-01-02")), referencing=ref
     )
 
     assert dom.domain_type == "MultiPointSeries"
@@ -92,7 +104,16 @@ def test_section_builder_validates_clean() -> None:
     composite = Axis.tuple_(
         [("2020-01-01T00:00:00Z", 1.0, 2.0)], coordinates=("t", "x", "y")
     )
-    dom = Domain.section(composite, Axis.listed((10.0, 20.0)), referencing=_REF)
+    ref = (
+        *_REF,
+        ReferenceSystemConnection(
+            coordinates=("t",), system=ReferenceSystem.temporal(calendar="Gregorian")
+        ),
+        ReferenceSystemConnection(
+            coordinates=("z",), system=ReferenceSystem.vertical()
+        ),
+    )
+    dom = Domain.section(composite, Axis.listed((10.0, 20.0)), referencing=ref)
 
     assert dom.domain_type == "Section"
     assert set(dom.axes) == {"composite", "z"}
