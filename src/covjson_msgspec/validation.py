@@ -73,7 +73,7 @@ from covjson_msgspec._bridging import (
     is_standard_calendar,
     range_axis_mismatch,
 )
-from covjson_msgspec._reference_invariants import missing_required_member
+from covjson_msgspec._reference_invariants import KNOWN, missing_required_member
 from covjson_msgspec._tiling import (
     axes_missing_variables,
     duplicate_subdivided_axes,
@@ -103,6 +103,7 @@ from covjson_msgspec.referencing import (
     OpaqueRS,
     ProjectedCRS,
     ReferenceSystem,
+    ReferenceSystemConnection,
     ResolvedReferenceSystem,
     TemporalRS,
     VerticalCRS,
@@ -329,11 +330,114 @@ class DomainDuplicateCoordinate(_Issue, frozen=True, tag="domain.duplicate-coord
         )
 
 
+class DomainCoordinateNotReferenced(
+    _Issue, frozen=True, tag="domain.coordinate-not-referenced"
+):
+    """A reserved coordinate is not listed by any referencing connection.
+
+    Common Domain Types Section 2 states, with RFC 2119 keywords, that ``x``,
+    ``y``, and ``z`` "MUST be referenced by a spatial coordinate reference
+    system", and that ``t`` "MUST refer to temporal coordinates and be
+    referenced by a temporal reference system". So this is an error (per
+    ADR-0002). `DomainCoordinateReferencingKind` explains which system types
+    each coordinate accepts and which domain types are checked.
+    ``expected_types`` contains the types ``coordinate`` accepts.
+
+    ``at`` points at the definition of the coordinate: the axis, when it omits
+    ``coordinates`` and so defines its own key, else the entry in the axis's
+    ``coordinates``. An identifier defined more than once (which
+    ``domain.duplicate-coordinate`` also reports) is flagged at each definition.
+
+    A domain without ``referencing`` gets ``domain.missing-referencing``
+    instead, rather than one finding per reserved coordinate.
+    """
+
+    domain_type: str
+    coordinate: str
+    expected_types: tuple[str, ...]
+
+    def __str__(self) -> str:
+        return (
+            f"{self.domain_type} domain requires coordinate {self.coordinate!r} "
+            f"to be referenced by {' or '.join(self.expected_types)}, but no "
+            f"referencing connection lists it"
+        )
+
+
 class DomainMissingReferencing(_Issue, frozen=True, tag="domain.missing-referencing"):
     """The domain carries no ``referencing`` in scope."""
 
     def __str__(self) -> str:
         return "domain must have a 'referencing' member"
+
+
+class DomainCoordinateReferencingKind(
+    _Issue, frozen=True, tag="domain.coordinate-referencing-kind"
+):
+    """A reserved coordinate is referenced by a system of the wrong kind.
+
+    Common Domain Types Section 2 states, with RFC 2119 keywords: "The axis and
+    coordinate identifiers `"x"` and `"y"` MUST refer to horizontal spatial
+    coordinates, `"z"` to vertical spatial coordinates, and all of `"x"`,
+    `"y"`, and `"z"` MUST be referenced by a spatial coordinate reference
+    system." and "The axis and coordinate identifier `"t"` MUST refer to
+    temporal coordinates and be referenced by a temporal reference system." So
+    this is an error (per ADR-0002).
+
+    Which spatial CRS types are horizontal or vertical is entailed by Spec 5.1,
+    which describes each kind without a keyword. A geographic CRS has
+    "coordinate axes of geodetic longitude and geodetic latitude, and perhaps
+    height above the ellipsoid" (5.1.1), a projected CRS uses "two coordinates
+    to denote positions on a Cartesian plane" (5.1.2), and a vertical CRS uses
+    "a single coordinate to denote some measure of height or depth" (5.1.3). So
+    ``x`` and ``y`` accept a GeographicCRS or a ProjectedCRS, ``z`` accepts a
+    GeographicCRS or a VerticalCRS, and ``t`` accepts a TemporalRS.
+    ``expected_types`` contains the types ``coordinate`` accepts, and
+    ``system_type`` the stored ``type`` of the system that references it.
+
+    Section 2 scopes these rules, without a keyword, with "Requirements for all
+    domain types defined in this specification:", so `validate` checks a
+    domain whose effective type has an entry in
+    [`DOMAIN_TYPE_RULES`][covjson_msgspec.DOMAIN_TYPE_RULES]. A custom type that
+    a caller registers there gets the same check. That goes beyond the
+    section's scope by this library's choice, the same opt-in that
+    `DomainTypeRule.composite_ordered_by` offers.
+
+    A system's kind comes from its stored ``type``, so a TemporalRS without a
+    ``calendar`` is still temporal, although
+    [`refine`][covjson_msgspec.ReferenceSystem.refine] projects it to
+    [`OpaqueRS`][covjson_msgspec.OpaqueRS]. Spec 7.2 states that "Custom types
+    MAY be used with" a reference system's ``"type"``, and the library cannot
+    know a custom type's kind, so a custom type is never flagged. Flagging it
+    would abort ``validate(mode="raise")`` on a document that may conform, the
+    reasoning ADR-0011 applies to ordering.
+
+    ``at`` points at the entry in a connection's ``coordinates`` that lists the
+    coordinate, because the fix goes there: move the coordinate to a
+    connection of the right kind, or change the system. The connection states
+    what references the coordinate, so the check applies whether or not an
+    axis defines it.
+
+    Each entry is judged on its own, so a second connection of the right kind
+    does not excuse a wrong one. Spec 6.1.2 states, without a keyword, that a
+    connection links axis values to a reference system "to be able to interpret
+    those values". So a TemporalRS connection that lists ``x`` interprets ``x``
+    as temporal, contradicting Section 2's "MUST refer to horizontal spatial
+    coordinates" whatever else lists ``x``. The finding is entailed by those two
+    statements rather than stated by either.
+    """
+
+    domain_type: str
+    coordinate: str
+    expected_types: tuple[str, ...]
+    system_type: str
+
+    def __str__(self) -> str:
+        return (
+            f"{self.domain_type} domain requires coordinate {self.coordinate!r} "
+            f"to be referenced by {' or '.join(self.expected_types)}, but it is "
+            f"referenced by {self.system_type}"
+        )
 
 
 class DomainMissingDomainType(_Issue, frozen=True, tag="domain.missing-domain-type"):
@@ -1028,7 +1132,9 @@ Issue = (
     | DomainCompositeOrdering
     | DomainExtraAxisNotSingle
     | DomainDuplicateCoordinate
+    | DomainCoordinateNotReferenced
     | DomainMissingReferencing
+    | DomainCoordinateReferencingKind
     | DomainMissingDomainType
     | AxisNotMonotonic
     | AxisCompositeValueShape
@@ -1239,6 +1345,13 @@ class DomainType(enum.StrEnum):
 class DomainTypeRule(msgspec.Struct, frozen=True):
     """The axis constraints a domain type imposes.
 
+    A domain type with an entry in
+    [`DOMAIN_TYPE_RULES`][covjson_msgspec.DOMAIN_TYPE_RULES] is also held to
+    Common Domain Types Section 2, which requires each reserved coordinate
+    (``x``, ``y``, ``z``, ``t``) to be referenced by a system of the right kind
+    (``domain.coordinate-not-referenced``, ``domain.coordinate-referencing-kind``).
+    Registering a custom type opts it in to that rule too.
+
     Attributes
     ----------
     required_axes
@@ -1346,6 +1459,16 @@ DOMAIN_TYPE_RULES: dict[str, DomainTypeRule] = {
     ),
 }
 
+# The reference-system types that may reference each coordinate identifier that
+# Common Domain Types Section 2 reserves. `DomainCoordinateReferencingKind` quotes
+# the spec text this is derived from.
+_EXPECTED_SYSTEM_TYPES: Mapping[str, tuple[str, ...]] = {
+    "t": ("TemporalRS",),
+    "x": ("GeographicCRS", "ProjectedCRS"),
+    "y": ("GeographicCRS", "ProjectedCRS"),
+    "z": ("GeographicCRS", "VerticalCRS"),
+}
+
 
 def validate(
     obj: CoverageJSON,
@@ -1367,9 +1490,10 @@ def validate(
     requirements, each range lines up with the domain (axis names, shapes),
     parameter groups reference known members, a coverage and domain carry the
     ``parameters`` / ``referencing`` the spec requires (resolving collection-level
-    inheritance first), a `TiledNdArray`'s tile sets are well-formed, an axis's
-    ``bounds`` (when present) has the spec-defined length of twice the axis, an
-    axis uses one numeric form rather than both, and
+    inheritance first), a domain of a known type references each reserved
+    coordinate by a system of the kind it needs, a `TiledNdArray`'s tile sets are
+    well-formed, an axis's ``bounds`` (when present) has the spec-defined length
+    of twice the axis, an axis uses one numeric form rather than both, and
     (with ``check_values=True``) every value matches its range's ``dataType``,
     categorical codes are defined, temporal values are well-formed, and each
     ordered primitive axis is monotonic. Reach for it when you need those
@@ -2140,6 +2264,148 @@ def _concept_i18n_issues(
     yield from _label_description_i18n_issues(concept.label, concept.description, path)
 
 
+def _coordinate_not_referenced_issues(
+    domain: Domain, domain_type: str, path: tuple[str | int, ...]
+) -> Iterator[DomainCoordinateNotReferenced]:
+    """Yield an error per definition of a reserved coordinate no connection lists.
+
+    Common Domain Types Section 2 requires each of ``x``, ``y``, ``z``, and
+    ``t`` to be referenced by a system of a given kind.
+    `DomainCoordinateNotReferenced` carries the quote and the severity. The scan
+    is O(number of identifiers + connection entries).
+
+    Parameters
+    ----------
+    domain
+        The domain whose axis definitions are checked against its
+        ``referencing``.
+    domain_type
+        The effective domain type, carried into each finding.
+    path
+        The reference-token path to ``domain``, extended per issue via `_ptr`.
+
+    Yields
+    ------
+    DomainCoordinateNotReferenced
+        One error per definition of a reserved identifier that no connection's
+        ``coordinates`` lists, in axis order. An axis that omits
+        ``coordinates`` is flagged at the axis itself, and any other definition
+        at its entry in the axis's ``coordinates``.
+
+    Examples
+    --------
+    >>> from covjson_msgspec import (
+    ...     Axis,
+    ...     Domain,
+    ...     ReferenceSystem,
+    ...     ReferenceSystemConnection,
+    ... )
+    >>> composite = Axis.tuple_(
+    ...     [("2020-01-01T00:00:00Z", 1.0, 2.0)], coordinates=("t", "x", "y")
+    ... )
+    >>> dom = Domain(
+    ...     axes={"composite": composite, "t": Axis.listed(("2020-01-01",))},
+    ...     referencing=(
+    ...         ReferenceSystemConnection(
+    ...             coordinates=("x", "y"), system=ReferenceSystem.geographic()
+    ...         ),
+    ...     ),
+    ... )
+    >>> [i.at for i in _coordinate_not_referenced_issues(dom, "Trajectory", ())]
+    ['/axes/composite/coordinates/0', '/axes/t']
+    """
+    referenced = frozenset(
+        chain.from_iterable(connection.coordinates for connection in domain.referencing)
+    )
+
+    return (
+        DomainCoordinateNotReferenced(
+            at=(
+                _ptr(path, "axes", name)
+                if axis.coordinates is None
+                else _ptr(path, "axes", name, "coordinates", k)
+            ),
+            domain_type=domain_type,
+            coordinate=coordinate,
+            expected_types=expected,
+        )
+        for name, axis in domain.axes.items()
+        for k, coordinate in enumerate(coordinate_identifiers(axis, name))
+        if (expected := _EXPECTED_SYSTEM_TYPES.get(coordinate))
+        and coordinate not in referenced
+    )
+
+
+def _coordinate_referencing_kind_issues(
+    referencing: Sequence[ReferenceSystemConnection],
+    domain_type: str,
+    path: tuple[str | int, ...],
+) -> Iterator[DomainCoordinateReferencingKind]:
+    """Yield a ``domain.coordinate-referencing-kind`` error per wrong-kind entry.
+
+    Each entry of a connection's ``coordinates`` ties that coordinate to the
+    connection's ``system``. `DomainCoordinateReferencingKind` quotes the spec
+    text and says which system types each reserved coordinate accepts. The scan
+    reads the connections alone, never the axes, so it applies to any
+    ``referencing`` array. It is O(number of entries), so its caller runs it
+    unconditionally rather than under ``check_values``.
+
+    Parameters
+    ----------
+    referencing
+        The connections to check.
+    domain_type
+        The effective domain type, carried into each finding.
+    path
+        The reference-token path to ``referencing``, extended per issue via
+        `_ptr`.
+
+    Yields
+    ------
+    DomainCoordinateReferencingKind
+        One error per entry whose coordinate is reserved and whose system's
+        stored ``type`` is a known kind that the coordinate does not accept, in
+        document order.
+
+    Examples
+    --------
+    >>> from covjson_msgspec import ReferenceSystem, ReferenceSystemConnection
+    >>> refs = (
+    ...     ReferenceSystemConnection(
+    ...         coordinates=("x", "y"), system=ReferenceSystem.geographic()
+    ...     ),
+    ...     ReferenceSystemConnection(
+    ...         coordinates=("t",), system=ReferenceSystem.geographic()
+    ...     ),
+    ... )
+    >>> [i.at for i in _coordinate_referencing_kind_issues(refs, "PointSeries", ())]
+    ['/1/coordinates/0']
+
+    Every known kind except an identifier system can reference some reserved
+    coordinate. A kind added to `KNOWN` without a place in
+    `_EXPECTED_SYSTEM_TYPES` would be flagged on every reserved coordinate, so
+    this list stops matching until the table decides that kind:
+
+    >>> accepted = {t for types in _EXPECTED_SYSTEM_TYPES.values() for t in types}
+    >>> sorted(KNOWN - accepted)
+    ['IdentifierRS']
+    """
+    return (
+        DomainCoordinateReferencingKind(
+            at=_ptr(path, i, "coordinates", j),
+            domain_type=domain_type,
+            coordinate=coordinate,
+            expected_types=expected,
+            system_type=actual,
+        )
+        for i, connection in enumerate(referencing)
+        for j, coordinate in enumerate(connection.coordinates)
+        if (expected := _EXPECTED_SYSTEM_TYPES.get(coordinate))
+        and (actual := connection.system.type_) in KNOWN
+        and actual not in expected
+    )
+
+
 def _reference_system_issues(
     system: ReferenceSystem, path: tuple[str | int, ...]
 ) -> Iterator[Issue]:
@@ -2327,15 +2593,23 @@ def _validate_domain(
     4. A ``domain.duplicate-coordinate`` error per identifier defined by more
        than one axis object (`_duplicate_coordinate_issues`), the one rule here
        that spans the axis set rather than a single axis.
-    5. Under ``check_values``, the value-scans: a composite axis value whose
+    5. A `DomainCoordinateNotReferenced` per definition of a reserved coordinate
+       that no connection lists, when ``domain_type`` resolves to a
+       `DomainTypeRule` and ``referencing`` is not empty
+       (`_coordinate_not_referenced_issues`).
+    6. Under ``check_values``, the value-scans: a composite axis value whose
        shape does not match its coordinates (`_axis_composite_issues`), a
        time-axis value outside the Gregorian lexical forms
        (`_temporal_form_issues`), a non-monotonic ordered axis
        (`_axis_monotonic_issues`), and a composite axis out of the ordering its
        domain type requires (`_composite_order_issues`).
-    6. `DomainMissingReferencing`, when the domain carries no ``referencing`` in
+    7. `DomainMissingReferencing`, when the domain carries no ``referencing`` in
        scope.
-    7. Each reference system's required-member, temporal member-form, and
+    8. A `DomainCoordinateReferencingKind` per ``coordinates`` entry that ties a
+       reserved coordinate to a known system of the wrong kind, when
+       ``domain_type`` resolves to a `DomainTypeRule`
+       (`_coordinate_referencing_kind_issues`).
+    9. Each reference system's required-member, temporal member-form, and
        language-tag violations (`_reference_system_issues`).
 
     Parameters
@@ -2358,10 +2632,11 @@ def _validate_domain(
     ------
     Issue
         In the domain's wire-member order: the ``domainType`` issue, then the
-        issues under ``axes`` -- the per-axis rules and the domain-wide
-        ``domain.duplicate-coordinate`` (``axes`` precedes ``referencing`` on
-        the wire) -- then the referencing issue if any, then each reference
-        system's required-member and language-tag issues.
+        issues under ``axes`` -- the per-axis rules, the domain-wide
+        ``domain.duplicate-coordinate``, and ``domain.coordinate-not-referenced``
+        (``axes`` precedes ``referencing`` on the wire) -- then the referencing
+        issue if any, then the wrong-kind ``coordinates`` entries, then each
+        reference system's required-member and language-tag issues.
 
     Examples
     --------
@@ -2416,6 +2691,13 @@ def _validate_domain(
     # object (Spec 6.1 only RECOMMENDS a `domainType`).
     yield from _duplicate_coordinate_issues(domain, path)
 
+    # Common Domain Types Section 2 requires each reserved coordinate to be
+    # referenced, for the domain types it defines, so only a domain type with a
+    # rule is checked. An empty `referencing` is `domain.missing-referencing`'s
+    # finding, so this check stays quiet then.
+    if domain_type is not None and rule is not None and domain.referencing:
+        yield from _coordinate_not_referenced_issues(domain, domain_type, path)
+
     # Axis values live under `axes`, so these value-scanning checks come before
     # the referencing checks to keep issues in document order. Resolve each
     # standard-calendar temporal axis once here and share the result with both
@@ -2448,6 +2730,15 @@ def _validate_domain(
     # so the check applies only where a referencing array could actually exist.
     if not domain.referencing:
         yield DomainMissingReferencing(at=_ptr(path, "referencing"))
+
+    # Common Domain Types Section 2 states which kind of system may reference each
+    # reserved coordinate, for the domain types it defines, so only a domain type
+    # with a rule is checked. A connection lists its `coordinates` before its
+    # `system`, so these come before the reference-system checks.
+    if domain_type is not None and rule is not None:
+        yield from _coordinate_referencing_kind_issues(
+            domain.referencing, domain_type, (*path, "referencing")
+        )
 
     # Spec 5.2/5.3 required-member MUSTs, then Spec 2 i18n checks, per system.
     yield from chain.from_iterable(
