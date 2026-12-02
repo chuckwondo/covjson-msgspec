@@ -56,6 +56,7 @@ from covjson_msgspec._bridging import (
     broadcast,
     composite_columns,
     maybe_datetime,
+    primitive_coordinate_identifier,
     range_column,
     require_checked_ndarray,
     require_time_values,
@@ -500,7 +501,10 @@ def _axis_layout(domain: Domain, temporal: Set[str]) -> _AxisLayout:
                     (component, key, maybe_datetime(column, component in temporal))
                 )
         else:
-            values = maybe_datetime(list(axis.coordinate_values), key in temporal)
+            values = maybe_datetime(
+                list(axis.coordinate_values),
+                primitive_coordinate_identifier(axis, key) in temporal,
+            )
 
             if key in scalars:
                 # Single-valued axis: a scalar coordinate, kept as a constant

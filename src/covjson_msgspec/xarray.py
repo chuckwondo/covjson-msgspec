@@ -53,6 +53,7 @@ from covjson_msgspec._bridging import (
     calendar_name,
     composite_columns,
     coordinate_systems,
+    primitive_coordinate_identifier,
     require_checked_ndarray,
     scalar_axes,
 )
@@ -803,7 +804,7 @@ def _build_coords(
                 )
         else:
             coords[key] = _coordinate(
-                key,
+                primitive_coordinate_identifier(axis, key),
                 key,
                 list(axis.coordinate_values),
                 systems,
@@ -834,7 +835,8 @@ def _coordinate(
     Parameters
     ----------
     coordinate
-        The coordinate's name (used to look up its system and role).
+        The coordinate identifier, used to look up its system and role. For a
+        primitive axis it can differ from the axis key that names the variable.
     dim
         The dimension this coordinate varies along (``key`` for a primitive axis,
         the composite dimension for a component).
