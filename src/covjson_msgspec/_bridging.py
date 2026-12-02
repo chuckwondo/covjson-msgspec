@@ -9,8 +9,9 @@ optional dependency.
 
 A few helpers here read a spec-defined fact off the model rather than serve a
 bridge specifically (`coordinate_systems`, `temporal_coordinates`,
-`coordinate_identifiers`). [`validation`][covjson_msgspec.validation] shares those,
-so that each fact has one home rather than one per consumer.
+`coordinate_identifiers`, `primitive_coordinate_identifier`).
+[`validation`][covjson_msgspec.validation] shares those, so that each fact has
+one home rather than one per consumer.
 """
 
 from __future__ import annotations
@@ -805,6 +806,49 @@ def coordinate_identifiers(axis: Axis, axis_name: str) -> Sequence[str]:
     """
 
     return axis.coordinates if axis.coordinates is not None else (axis_name,)
+
+
+def primitive_coordinate_identifier(axis: Axis, axis_name: str) -> str:
+    """The coordinate identifier of a primitive axis.
+
+    Spec 6.1.1 states, without an RFC 2119 keyword, that for a ``"primitive"``
+    axis "there is a single coordinate identifier". It is the axis key unless the
+    axis lists another in ``coordinates`` (`coordinate_identifiers` applies the
+    default), and a reference system connection names that identifier, not the
+    key. A primitive axis that lists more than one identifier does not conform,
+    and the first is read.
+
+    Parameters
+    ----------
+    axis
+        The primitive axis.
+    axis_name
+        The axis's identifier: its key in [`axes`][covjson_msgspec.Domain.axes].
+
+    Returns
+    -------
+    str
+        The first of ``axis.coordinates`` when present, else ``axis_name``.
+
+    Examples
+    --------
+    >>> from covjson_msgspec import Axis
+    >>> primitive_coordinate_identifier(Axis.listed((1.0,)), "x")
+    'x'
+
+    An axis may name its coordinate apart from its key:
+
+    >>> renamed = Axis.listed((1.0,), coordinates=("lon",))
+    >>> primitive_coordinate_identifier(renamed, "x")
+    'lon'
+
+    A nonconformant axis that lists two identifiers yields the first:
+
+    >>> two = Axis.listed((1.0,), coordinates=("a", "b"))
+    >>> primitive_coordinate_identifier(two, "x")
+    'a'
+    """
+    return coordinate_identifiers(axis, axis_name)[0]
 
 
 def composite_columns(

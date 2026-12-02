@@ -946,6 +946,189 @@ def test_temporal_check_skips_non_gregorian_calendar() -> None:
     assert "temporal.lexical-form" not in {i.code for i in issues}
 
 
+def test_temporal_checks_follow_a_renamed_time_coordinate() -> None:
+    """A time axis whose coordinate has another identifier is still checked.
+
+    Spec 6.1.1 lets an axis list a coordinate identifier other than its key, and
+    the referencing names that identifier. Guards against looking the system up by
+    the axis key, which leaves the axis with no system and so unchecked. The
+    findings point at the axis key, where the values are.
+    """
+    domain = Domain(
+        axes={
+            "t": Axis.listed(
+                ("2020-01-01", "2020-01-03", "2020-01-02", "nope"),
+                coordinates=("time",),
+            )
+        },
+        referencing=(
+            ReferenceSystemConnection(
+                coordinates=("time",),
+                system=ReferenceSystem.temporal(calendar="Gregorian"),
+            ),
+        ),
+    )
+
+    issues = validate(domain, check_values=True).issues
+
+    assert [
+        i for i in issues if isinstance(i, (TemporalLexicalForm, AxisNotMonotonic))
+    ] == [
+        TemporalLexicalForm(at="/axes/t/values/3", value="nope"),
+        AxisNotMonotonic(at="/axes/t/values/2", axis="t"),
+    ]
+
+
+def test_monotonic_check_follows_a_renamed_spatial_coordinate() -> None:
+    """A spatial axis whose coordinate has another identifier is still ordered.
+
+    Guards against looking the geographic system up by the axis key, which leaves
+    the renamed axis with no system and so no ordering to check.
+    """
+    domain = Domain(
+        axes={
+            "x": Axis.listed((0.0, 2.0, 1.0), coordinates=("lon",)),
+            "y": Axis.listed((0.0,)),
+        },
+        referencing=(
+            ReferenceSystemConnection(
+                coordinates=("lon", "y"), system=ReferenceSystem.geographic()
+            ),
+        ),
+    )
+
+    issues = validate(domain, check_values=True).issues
+
+    assert [i for i in issues if isinstance(i, AxisNotMonotonic)] == [
+        AxisNotMonotonic(at="/axes/x/values/2", axis="x")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("coordinates", "values", "at", "value"),
+    [
+        pytest.param(
+            ("t", "x", "y"),
+            (("2020-01-01", 1.0, 2.0), ("January 2, 2020", 1.5, 2.5)),
+            "/axes/composite/values/1/0",
+            "January 2, 2020",
+            id="t-first",
+        ),
+        pytest.param(
+            ("x", "y", "t"),
+            ((1.0, 2.0, "2020-01-01"), (1.5, 2.5, "nope")),
+            "/axes/composite/values/1/2",
+            "nope",
+            id="t-last",
+        ),
+    ],
+)
+def test_lexical_form_checks_a_composite_time_component(
+    coordinates: tuple[str, ...], values: tuple[AxisValue, ...], at: str, value: str
+) -> None:
+    """A composite value's time component is checked like a time axis value.
+
+    Spec 5.2's SHOULD covers the values a temporal system references, and a
+    connection that names ``t`` references a composite's ``t`` component too.
+    Guards against resolving only identifiers that are also axis keys, which never
+    checks a Trajectory's times. The finding points at the component.
+    """
+    domain = _composite_domain("Trajectory", values, coordinates)
+
+    issues = validate(domain, check_values=True).issues
+
+    assert [i for i in issues if isinstance(i, TemporalLexicalForm)] == [
+        TemporalLexicalForm(at=at, value=value)
+    ]
+
+
+def test_lexical_form_skips_a_non_standard_calendar_component() -> None:
+    """A composite time component on a non-standard calendar is not checked.
+
+    The recommended lexical forms are Gregorian, and "2020-02-30" is a valid
+    360-day date. Guards against checking a component without asking whether its
+    calendar is standard, as the check already asks for a time axis.
+    """
+    domain = Domain(
+        axes={
+            "composite": Axis(
+                values=(("2020-02-30", 1.0, 2.0),),
+                data_type="tuple",
+                coordinates=("t", "x", "y"),
+            )
+        },
+        domain_type="Trajectory",
+        referencing=(
+            ReferenceSystemConnection(
+                coordinates=("t",), system=ReferenceSystem.temporal(calendar="360_day")
+            ),
+        ),
+    )
+
+    issues = validate(domain, check_values=True).issues
+
+    assert "temporal.lexical-form" not in {i.code for i in issues}
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        pytest.param((1.0, 2.0), id="too-short"),
+        pytest.param(7.0, id="not-a-tuple"),
+        pytest.param((1.0, 2.0, None), id="null"),
+        pytest.param((1.0, 2.0, 5), id="number"),
+    ],
+)
+def test_lexical_form_skips_a_component_that_is_not_a_string(bad: AxisValue) -> None:
+    """A composite value with no time string draws no lexical-form finding.
+
+    A number on a time axis is not reported, so neither is a value whose time
+    component is missing, ``null``, or a number. The ``axis.composite-*`` checks
+    own the value's shape. Guards against reporting, or crashing on, a component
+    that is not a string.
+    """
+    domain = _composite_domain(
+        "Trajectory", ((1.0, 2.0, "2020-01-01"), bad), ("x", "y", "t")
+    )
+
+    issues = validate(domain, check_values=True).issues
+
+    assert "temporal.lexical-form" not in {i.code for i in issues}
+
+
+def test_lexical_form_reports_each_site_of_a_duplicated_identifier() -> None:
+    """Both definitions of a duplicated time identifier are checked, in axis order.
+
+    Spec 6.1.1 forbids defining ``t`` twice (``domain.duplicate-coordinate``), but
+    each definition still carries time values. Guards against keying the parse by
+    identifier, which checks only one of them, and against listing primitive
+    sites before composite ones, which breaks document order.
+    """
+    domain = Domain(
+        axes={
+            "composite": Axis(
+                values=(("bad-composite", 1.0, 2.0),),
+                data_type="tuple",
+                coordinates=("t", "x", "y"),
+            ),
+            "t": Axis.listed(("bad-primitive",)),
+        },
+        referencing=(
+            ReferenceSystemConnection(
+                coordinates=("t",),
+                system=ReferenceSystem.temporal(calendar="Gregorian"),
+            ),
+        ),
+    )
+
+    issues = validate(domain, check_values=True).issues
+
+    assert [i.at for i in issues if isinstance(i, TemporalLexicalForm)] == [
+        "/axes/composite/values/0/0",
+        "/axes/t/values/0",
+    ]
+
+
 def test_collection_referencing_is_inherited_into_member_domain() -> None:
     # The collection supplies referencing. The member's inline domain has none,
     # so resolution injects it and no missing-referencing issue is raised.

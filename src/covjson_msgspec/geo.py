@@ -66,6 +66,7 @@ from covjson_msgspec._bridging import (
     broadcast,
     coordinate_identifiers,
     maybe_datetime,
+    primitive_coordinate_identifier,
     range_column,
     require_checked_ndarray,
     require_time_values,
@@ -962,10 +963,12 @@ def _polygon_frame(
     # pandas bridge spells the same decision, so the two cannot drift apart.
     temporal = temporal_coordinates(domain) if times == "datetime" else frozenset()
 
-    if time_values:
+    if t_axis is not None and time_values:
         present = ("t",) if "t" in dims else ()
         column = broadcast(np.asarray(time_values, dtype=object), present, dims, sizes)
-        columns["t"] = maybe_datetime(list(column), "t" in temporal)
+        columns["t"] = maybe_datetime(
+            list(column), primitive_coordinate_identifier(t_axis, "t") in temporal
+        )
 
     if (z_axis := domain.axes.get("z")) is not None:
         z_values = list(z_axis.coordinate_values)

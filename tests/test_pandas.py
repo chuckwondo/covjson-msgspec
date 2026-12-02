@@ -99,6 +99,40 @@ def test_standard_calendar_time_axis_parsed_to_datetime() -> None:
     assert df.index[0] == pd.Timestamp("2020-01-01T00:00:00")
 
 
+def test_renamed_time_coordinate_parsed_to_datetime() -> None:
+    """A time axis whose coordinate has another identifier is parsed.
+
+    The referencing names the coordinate identifier ``time``, not the axis key.
+    Guards against testing the axis key against the temporal coordinates, which
+    leaves the axis as strings.
+    """
+    cov = Coverage(
+        domain=Domain.point_series(
+            x=Axis.listed((1.0,)),
+            y=Axis.listed((2.0,)),
+            t=Axis.listed(
+                ("2020-01-01T00:00:00Z", "2020-01-02T00:00:00Z"),
+                coordinates=("time",),
+            ),
+            referencing=(
+                ReferenceSystemConnection(
+                    coordinates=("time",),
+                    system=ReferenceSystem.temporal(calendar="Gregorian"),
+                ),
+            ),
+        ),
+        ranges={
+            "v": NdArray(
+                data_type="float", values=(1.0, 2.0), shape=(2,), axis_names=("t",)
+            )
+        },
+    )
+    df = to_pandas(cov)
+
+    assert isinstance(df.index, pd.DatetimeIndex)
+    assert df.index[0] == pd.Timestamp("2020-01-01T00:00:00")
+
+
 def test_naive_time_divergence_bridge_parses_but_resolve_rejects() -> None:
     # ADR-0015: the pandas bridge and temporal.resolve() / to_datetime are
     # different functions with different codomains, so they deliberately

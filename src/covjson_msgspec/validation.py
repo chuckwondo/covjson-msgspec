@@ -71,6 +71,7 @@ from covjson_msgspec._bridging import (
     coordinate_identifiers,
     coordinate_systems,
     is_standard_calendar,
+    primitive_coordinate_identifier,
     range_axis_mismatch,
 )
 from covjson_msgspec._reference_invariants import KNOWN, missing_required_member
@@ -112,6 +113,10 @@ from covjson_msgspec.temporal import Malformed, Moment, TemporalResult, resolve
 
 # Spec 6.1.1's compact-notation members, in the order the section lists them.
 RegularAxisMember = Literal["start", "stop", "num"]
+
+# Where a coordinate's values sit: the axis key, and the component's position in
+# each tuple value (``None`` for a primitive axis, whose values are the column).
+_ValueSite = tuple[str, int | None]
 
 
 class Severity(enum.StrEnum):
@@ -1045,8 +1050,9 @@ class RangeInvalidCategoryCode(_Issue, frozen=True, tag="range.invalid-category-
 class TemporalLexicalForm(
     _Issue, frozen=True, kw_only=True, tag="temporal.lexical-form"
 ):
-    """A time-axis value uses none of the Gregorian calendar's recommended forms.
+    """A time value uses none of the Gregorian calendar's recommended forms.
 
+    The value is on a time axis, or is the time component of a composite value.
     Spec 5.2 says these values SHOULD use one of the five ISO 8601 lexical forms,
     so this is a warning, not an error (per ADR-0002).
     """
@@ -2598,9 +2604,9 @@ def _validate_domain(
        `DomainTypeRule` and ``referencing`` is not empty
        (`_coordinate_not_referenced_issues`).
     6. Under ``check_values``, the value-scans: a composite axis value whose
-       shape does not match its coordinates (`_axis_composite_issues`), a
-       time-axis value outside the Gregorian lexical forms
-       (`_temporal_form_issues`), a non-monotonic ordered axis
+       shape does not match its coordinates (`_axis_composite_issues`), a time
+       value outside the Gregorian lexical forms, on an axis or in a composite
+       value's component (`_temporal_form_issues`), a non-monotonic ordered axis
        (`_axis_monotonic_issues`), and a composite axis out of the ordering its
        domain type requires (`_composite_order_issues`).
     7. `DomainMissingReferencing`, when the domain carries no ``referencing`` in
@@ -2700,12 +2706,12 @@ def _validate_domain(
 
     # Axis values live under `axes`, so these value-scanning checks come before
     # the referencing checks to keep issues in document order. Resolve each
-    # standard-calendar temporal axis once here and share the result with both
-    # value-scans, so a temporal string is parsed once per domain, not twice.
+    # standard-calendar temporal coordinate once here and share the result with
+    # the value-scans that read it, so a temporal string is parsed once per domain.
     if check_values:
         yield from _axis_composite_issues(domain, path)
         systems = coordinate_systems(domain)
-        resolved = _resolved_temporal_axes(domain, systems)
+        resolved = _resolved_temporal_sites(domain, systems)
         yield from _temporal_form_issues(path, resolved)
         yield from _axis_monotonic_issues(
             domain, path, axis_order_checker, systems, resolved
@@ -2719,7 +2725,13 @@ def _validate_domain(
             and (ordered_by := rule.composite_ordered_by) is not None
         ):
             yield from _composite_order_issues(
-                domain, domain_type, ordered_by, path, axis_order_checker, systems
+                domain,
+                domain_type,
+                ordered_by,
+                path,
+                axis_order_checker,
+                systems,
+                resolved,
             )
 
     # Spec 6.1: a domain MUST carry `referencing` unless it is a member of a
@@ -2747,40 +2759,119 @@ def _validate_domain(
     )
 
 
-def _resolved_temporal_axes(
+def _resolved_temporal_sites(
     domain: Domain, systems: Mapping[str, ResolvedReferenceSystem]
-) -> dict[str, tuple[TemporalResult | None, ...]]:
-    """Resolve each standard-calendar temporal axis's values once.
+) -> dict[_ValueSite, tuple[TemporalResult | None, ...]]:
+    """Resolve the values of each standard-calendar temporal coordinate once.
 
-    For every coordinate governed by a standard-calendar
-    [`TemporalRS`][covjson_msgspec.TemporalRS] (found in ``systems``) that names an
-    axis in ``domain``, each of the axis's ``coordinate_values`` is classified by
-    [`resolve`][covjson_msgspec.temporal.resolve], keeping ``None`` for a non-string
-    value so the result stays index-aligned with the axis. Computed once per domain and
-    shared by both temporal value-scans (`_temporal_form_issues` and the default
-    monotonic check), so a temporal string is parsed once, not twice.
+    Walks ``domain.axes`` in order, and classifies the values of each column that
+    `_temporal_columns` finds by [`resolve`][covjson_msgspec.temporal.resolve],
+    keeping ``None`` for a non-string value so the result stays index-aligned with
+    the axis. Computed once per domain and shared by the temporal value-scans
+    (`_temporal_form_issues` and the default ordering checks), so a temporal string
+    is parsed once, not once per check.
+
+    The result is keyed by where the values sit, not by coordinate identifier, so
+    a document that defines one identifier twice (Spec 6.1.1's SHALL NOT, reported
+    as `DomainDuplicateCoordinate`) keeps both sites rather than whichever comes
+    last.
 
     Parameters
     ----------
     domain
-        The domain whose temporal axes are resolved.
+        The domain whose temporal coordinates are resolved.
     systems
-        The coordinate-to-system index, from
-        `coordinate_systems`.
+        The coordinate-to-system index, from `coordinate_systems`.
 
     Returns
     -------
     dict
-        Each standard-calendar temporal coordinate mapped to its resolved values
-        (a [`TemporalResult`][covjson_msgspec.temporal.TemporalResult] per string,
-        ``None`` per non-string), index-aligned with the axis.
+        Each site mapped to its resolved values (a
+        [`TemporalResult`][covjson_msgspec.temporal.TemporalResult] per string,
+        ``None`` per non-string), index-aligned with the axis, in axis order.
+
+    Examples
+    --------
+    A time axis that names its coordinate ``time`` is keyed by its axis key:
+
+    >>> from covjson_msgspec import Axis, Domain
+    >>> from covjson_msgspec import ReferenceSystem, ReferenceSystemConnection
+    >>> dom = Domain(
+    ...     axes={"t": Axis.listed(("2020", "nope"), coordinates=("time",))},
+    ...     referencing=[
+    ...         ReferenceSystemConnection(
+    ...             coordinates=("time",),
+    ...             system=ReferenceSystem.temporal(calendar="Gregorian"),
+    ...         )
+    ...     ],
+    ... )
+    >>> resolved = _resolved_temporal_sites(dom, coordinate_systems(dom))
+    >>> list(resolved)
+    [('t', None)]
+    >>> [type(result).__name__ for result in resolved[("t", None)]]
+    ['Moment', 'Malformed']
+    """
+    return {
+        site: tuple(
+            resolve(value) if isinstance(value, str) else None for value in values
+        )
+        for name, axis in domain.axes.items()
+        for site, values in _temporal_columns(name, axis, systems)
+    }
+
+
+def _temporal_columns(
+    name: str, axis: Axis, systems: Mapping[str, ResolvedReferenceSystem]
+) -> Iterator[tuple[_ValueSite, Sequence[AxisValue]]]:
+    """Yield an axis's standard-calendar temporal columns, each with its site.
+
+    A column is yielded when a standard-calendar
+    [`TemporalRS`][covjson_msgspec.TemporalRS] governs its coordinate identifier
+    (`_ordering_kind`). A ``"tuple"`` axis has one column per identifier: the
+    component at position ``k`` of each value (`_component_values`), at site
+    ``(name, k)``. A ``"polygon"`` axis has none. Any other axis is read as
+    primitive: one column, its ``coordinate_values``, under its single identifier
+    (`primitive_coordinate_identifier`), at site ``(name, None)``.
+
+    Parameters
+    ----------
+    name
+        The axis key.
+    axis
+        The axis whose columns are wanted.
+    systems
+        The coordinate-to-system index, from `coordinate_systems`.
+
+    Yields
+    ------
+    tuple
+        ``(site, values)``: the column's `_ValueSite` and its values.
 
     Examples
     --------
     >>> from covjson_msgspec import Axis, Domain
     >>> from covjson_msgspec import ReferenceSystem, ReferenceSystemConnection
+    >>> axis = Axis.listed(("2020",), coordinates=("time",))
     >>> dom = Domain(
-    ...     axes={"t": Axis.listed(("2020", "nope"))},
+    ...     axes={"t": axis},
+    ...     referencing=[
+    ...         ReferenceSystemConnection(
+    ...             coordinates=("time",),
+    ...             system=ReferenceSystem.temporal(calendar="Gregorian"),
+    ...         )
+    ...     ],
+    ... )
+    >>> list(_temporal_columns("t", axis, coordinate_systems(dom)))
+    [(('t', None), ('2020',))]
+
+    A Trajectory's composite yields its ``t`` component, which sits first in
+    each value:
+
+    >>> composite = Axis.tuple_(
+    ...     [("2020-01-01", 1.0, 2.0)], coordinates=("t", "x", "y")
+    ... )
+    >>> trajectory = Domain(
+    ...     axes={"composite": composite},
     ...     referencing=[
     ...         ReferenceSystemConnection(
     ...             coordinates=("t",),
@@ -2788,28 +2879,35 @@ def _resolved_temporal_axes(
     ...         )
     ...     ],
     ... )
-    >>> resolved = _resolved_temporal_axes(dom, coordinate_systems(dom))
-    >>> [type(result).__name__ for result in resolved["t"]]
-    ['Moment', 'Malformed']
+    >>> systems = coordinate_systems(trajectory)
+    >>> list(_temporal_columns("composite", composite, systems))
+    [(('composite', 0), ('2020-01-01',))]
     """
-    return {
-        coord: tuple(
-            resolve(value) if isinstance(value, str) else None
-            for value in domain.axes[coord].coordinate_values
-        )
-        for coord, system in systems.items()
-        if coord in domain.axes and _ordering_kind(system) == "temporal"
-    }
+    match axis.data_type:
+        case "tuple":
+            if (values := axis.values) is not None:
+                yield from (
+                    ((name, k), _component_values(values, k))
+                    for k, identifier in enumerate(coordinate_identifiers(axis, name))
+                    if _ordering_kind(systems.get(identifier)) == "temporal"
+                )
+        case "polygon":
+            return
+        case _:
+            identifier = primitive_coordinate_identifier(axis, name)
+
+            if _ordering_kind(systems.get(identifier)) == "temporal":
+                yield (name, None), axis.coordinate_values
 
 
 def _temporal_form_issues(
     path: tuple[str | int, ...],
-    resolved: Mapping[str, tuple[TemporalResult | None, ...]],
+    resolved: Mapping[_ValueSite, tuple[TemporalResult | None, ...]],
 ) -> Iterator[Issue]:
-    """Yield a warning for each time-axis value outside the recommended forms.
+    """Yield a warning for each time value outside the recommended forms.
 
-    ``resolved`` (from `_resolved_temporal_axes`) maps each standard-calendar
-    temporal coordinate to its values already classified by
+    ``resolved`` (from `_resolved_temporal_sites`) maps the site of each
+    standard-calendar temporal coordinate to its values already classified by
     [`resolve`][covjson_msgspec.temporal.resolve], index-aligned with ``None`` for a
     non-string value. Each value that resolved to
     [`Malformed`][covjson_msgspec.temporal.Malformed] should have used one of the
@@ -2823,12 +2921,12 @@ def _temporal_form_issues(
     path
         The reference-token path to the domain, built via `_ptr` for each issue.
     resolved
-        The per-coordinate resolved temporal values, from `_resolved_temporal_axes`.
+        The per-site resolved temporal values, from `_resolved_temporal_sites`.
 
     Yields
     ------
     Issue
-        A `TemporalLexicalForm` per malformed value, in axis (sorted) then value
+        A `TemporalLexicalForm` per malformed value, in axis order, then value
         order.
 
     Examples
@@ -2844,16 +2942,24 @@ def _temporal_form_issues(
     ...         )
     ...     ],
     ... )
-    >>> resolved = _resolved_temporal_axes(dom, coordinate_systems(dom))
+    >>> resolved = _resolved_temporal_sites(dom, coordinate_systems(dom))
     >>> [str(issue) for issue in _temporal_form_issues((), resolved)]
     ["value 'nope' does not use a recommended Gregorian temporal form"]
     """
     return (
         TemporalLexicalForm(
-            value=result.value, at=_ptr(path, "axes", coord, "values", i)
+            value=result.value,
+            at=_ptr(
+                path,
+                "axes",
+                name,
+                "values",
+                i,
+                *(() if component is None else (component,)),
+            ),
         )
-        for coord in sorted(resolved)
-        for i, result in enumerate(resolved[coord])
+        for (name, component), results in resolved.items()
+        for i, result in enumerate(results)
         if isinstance(result, Malformed)
     )
 
@@ -3458,17 +3564,18 @@ def _axis_monotonic_issues(
     path: tuple[str | int, ...],
     axis_order_checker: AxisOrderChecker | None,
     systems: Mapping[str, ResolvedReferenceSystem],
-    resolved: Mapping[str, tuple[TemporalResult | None, ...]],
+    resolved: Mapping[_ValueSite, tuple[TemporalResult | None, ...]],
 ) -> Iterator[Issue]:
     """Yield an error for each primitive axis whose ``values`` are not monotonic.
 
     For every primitive (non-composite) value-listing axis, the axis-ordering
     policy is asked where the axis's ``values`` first break their required
-    ordering, given the reference system governing the axis (``systems``). A
-    returned index becomes an `AxisNotMonotonic` error pointing at that value.
-    ``None`` means nothing to report. Regular (``start``/``stop``/``num``) axes are
-    monotonic by construction and skipped without materializing. This is a
-    value-scanning check, gated behind ``validate(check_values=True)``.
+    ordering, given the reference system in ``systems`` that governs the axis's
+    coordinate identifier (`primitive_coordinate_identifier`). A returned index
+    becomes an `AxisNotMonotonic` error pointing at that value. ``None`` means
+    nothing to report. Regular (``start``/``stop``/``num``) axes are monotonic by
+    construction and skipped without materializing. This is a value-scanning
+    check, gated behind ``validate(check_values=True)``.
 
     A custom ``axis_order_checker`` is called as ``(values, system)``. ``None``
     uses the default policy (`_default_break`, equivalent to `require_monotonic`),
@@ -3487,7 +3594,7 @@ def _axis_monotonic_issues(
         The coordinate-to-system index, from
         `coordinate_systems`.
     resolved
-        The per-coordinate resolved temporal values, from `_resolved_temporal_axes`.
+        The per-site resolved temporal values, from `_resolved_temporal_sites`.
 
     Yields
     ------
@@ -3510,16 +3617,40 @@ def _axis_monotonic_issues(
     ...     ],
     ... )
     >>> systems = coordinate_systems(dom)
-    >>> resolved = _resolved_temporal_axes(dom, systems)
+    >>> resolved = _resolved_temporal_sites(dom, systems)
     >>> issues = _axis_monotonic_issues(dom, (), None, systems, resolved)
     >>> [issue.at for issue in issues]
     ['/axes/x/values/2']
+
+    The default policy orders a time axis by its parse in ``resolved``, without
+    parsing ``values`` again, so ``resolved`` must be the parse of those values.
+    Given the parse of the same dates in order, it finds no break:
+
+    >>> t_dom = Domain(
+    ...     axes={"t": Axis.listed(("2020-01-03", "2020-01-01", "2020-01-02"))},
+    ...     referencing=[
+    ...         ReferenceSystemConnection(
+    ...             coordinates=("t",),
+    ...             system=ReferenceSystem.temporal(calendar="Gregorian"),
+    ...         )
+    ...     ],
+    ... )
+    >>> ordered = ("2020-01-01", "2020-01-02", "2020-01-03")
+    >>> parsed = {("t", None): tuple(resolve(value) for value in ordered)}
+    >>> t_systems = coordinate_systems(t_dom)
+    >>> list(_axis_monotonic_issues(t_dom, (), None, t_systems, parsed))
+    []
     """
     # Primitive value-listing axes only: a regular (start/stop/num) axis has no
     # ``values`` and is monotonic by construction, and a composite (tuple/polygon)
     # axis is outside the primitive-axis MUST, so both are filtered out here.
     scannable = [
-        (name, values, systems.get(name), resolved.get(name))
+        (
+            name,
+            values,
+            systems.get(primitive_coordinate_identifier(axis, name)),
+            resolved.get((name, None)),
+        )
         for name, axis in domain.axes.items()
         if (values := axis.values) is not None
         and axis.data_type not in ("tuple", "polygon")
@@ -3547,6 +3678,7 @@ def _composite_order_issues(
     path: tuple[str | int, ...],
     axis_order_checker: AxisOrderChecker | None,
     systems: Mapping[str, ResolvedReferenceSystem],
+    resolved: Mapping[_ValueSite, tuple[TemporalResult | None, ...]],
 ) -> Iterator[Issue]:
     """Yield an error when the composite values break their coordinate's order.
 
@@ -3555,7 +3687,9 @@ def _composite_order_issues(
     primitive axis, with the system governing that coordinate. A break becomes a
     `DomainCompositeOrdering` error at that component of the breaking value. A
     value without the component is projected as ``()``, which the default policy
-    skips, so only the ``axis.composite-*`` checks report it.
+    skips, so only the ``axis.composite-*`` checks report it. The default policy
+    reads a temporal component's parse from ``resolved`` rather than parsing it
+    again.
 
     Nothing is checked when the domain does not have a ``"tuple"`` composite axis
     that lists its values and includes the ``ordered_by`` identifier. For
@@ -3577,6 +3711,8 @@ def _composite_order_issues(
         The axis-ordering policy. ``None`` uses the default (`require_monotonic`).
     systems
         The coordinate-to-system index, from `coordinate_systems`.
+    resolved
+        The per-site resolved temporal values, from `_resolved_temporal_sites`.
 
     Yields
     ------
@@ -3611,9 +3747,24 @@ def _composite_order_issues(
     ...     ],
     ... )
     >>> systems = coordinate_systems(dom)
-    >>> issues = _composite_order_issues(dom, "Trajectory", "t", (), None, systems)
+    >>> resolved = _resolved_temporal_sites(dom, systems)
+    >>> issues = _composite_order_issues(
+    ...     dom, "Trajectory", "t", (), None, systems, resolved
+    ... )
     >>> [issue.at for issue in issues]
     ['/axes/composite/values/2/0']
+
+    The default policy orders the components by their parse in ``resolved``,
+    without parsing them again, so ``resolved`` must be the parse of those
+    components. Given the parse of the same dates in order, it finds no break:
+
+    >>> ordered = ("2020-01-01", "2020-01-02", "2020-01-03")
+    >>> parsed = {("composite", 0): tuple(resolve(value) for value in ordered)}
+    >>> issues = _composite_order_issues(
+    ...     dom, "Trajectory", "t", (), None, systems, parsed
+    ... )
+    >>> list(issues)
+    []
     """
     composite = domain.axes.get("composite")
 
@@ -3630,7 +3781,7 @@ def _composite_order_issues(
         axis_order_checker,
         _component_values(values, index),
         systems.get(ordered_by),
-        None,
+        resolved.get(("composite", index)),
     )
 
     if break_index is not None:

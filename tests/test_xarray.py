@@ -509,6 +509,44 @@ def test_geographic_referencing_sets_cf_attrs_and_grid_mapping() -> None:
     assert ds["t"].attrs["grid_mapping"] == "crs"
 
 
+def test_renamed_coordinates_keep_their_reference_systems() -> None:
+    """Axes whose coordinates have other identifiers keep their systems.
+
+    The referencing names the coordinate identifiers ``lon`` and ``time``, not
+    the axis keys. Guards against looking the systems up by axis key, which
+    leaves ``t`` as strings and ``x`` without its CF attributes. The coordinates
+    keep the axis keys as their names.
+    """
+    cov = Coverage(
+        domain=Domain.point_series(
+            x=Axis.listed((1.0,), coordinates=("lon",)),
+            y=Axis.listed((2.0,)),
+            t=Axis.listed(
+                ("2020-01-01T00:00:00Z", "2020-01-02T00:00:00Z"),
+                coordinates=("time",),
+            ),
+            referencing=(
+                ReferenceSystemConnection(
+                    coordinates=("lon", "y"), system=ReferenceSystem.geographic()
+                ),
+                ReferenceSystemConnection(
+                    coordinates=("time",),
+                    system=ReferenceSystem.temporal(calendar="Gregorian"),
+                ),
+            ),
+        ),
+        ranges={
+            "v": NdArray(
+                data_type="float", values=(1.0, 2.0), shape=(2,), axis_names=("t",)
+            )
+        },
+    )
+    ds = to_xarray(cov)
+
+    assert ds["t"].dtype == np.dtype("datetime64[ns]")
+    assert ds["x"].attrs == {"standard_name": "longitude", "units": "degrees_east"}
+
+
 def test_geographic_third_coordinate_is_height() -> None:
     # A geographic system lists its coordinates in CoverageJSON order (longitude,
     # latitude, then an optional height), so a third coordinate takes the height

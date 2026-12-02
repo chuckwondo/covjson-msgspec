@@ -399,6 +399,40 @@ def test_polygon_series_repeats_geometry_over_time() -> None:
     assert len({g.wkt for g in gdf.geometry}) == 1
 
 
+def test_polygon_series_parses_a_renamed_time_coordinate() -> None:
+    """A PolygonSeries time axis whose coordinate has another identifier is parsed.
+
+    The referencing names the coordinate identifier ``time``, not the axis key.
+    Guards against testing the axis key against the temporal coordinates, which
+    leaves the times as strings.
+    """
+    base = Domain.polygon(
+        [(0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 0.0)],
+        t=Axis.listed(("2013", "2014"), coordinates=("time",)),
+    )
+    domain = Domain(
+        axes=dict(base.axes),
+        domain_type="PolygonSeries",
+        referencing=(
+            ReferenceSystemConnection(
+                coordinates=("time",),
+                system=ReferenceSystem.temporal(calendar="Gregorian"),
+            ),
+        ),
+    )
+    cov = Coverage(
+        domain=domain,
+        ranges={
+            "v": NdArray(
+                data_type="float", values=(7.0, 8.0), shape=(2,), axis_names=("t",)
+            )
+        },
+    )
+    gdf = to_geopandas(cov)
+
+    assert gdf["t"].tolist() == [pd.Timestamp("2013-01-01"), pd.Timestamp("2014-01-01")]
+
+
 def test_to_geojson_is_a_feature_collection() -> None:
     cov = Coverage(
         domain=Domain.point(x=Axis.listed((1.0,)), y=Axis.listed((2.0,))),
