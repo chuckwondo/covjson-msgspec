@@ -468,7 +468,9 @@ class AxisNotMonotonic(_Issue, frozen=True, tag="axis.not-monotonic"):
     monotonically (increasing or decreasing), so this is an error (per ADR-0002).
     Which systems order, and whether equal-adjacent values are permitted, is the
     default policy of `require_monotonic`, replaceable via `validate`'s
-    ``axis_order_checker``.
+    ``axis_order_checker``. A custom dataType is never reported: 6.1.1 grants only
+    "Custom values MAY be used" and states no ordering for one, so no MUST
+    constrains it.
     """
 
     axis: str
@@ -3568,10 +3570,11 @@ def _axis_monotonic_issues(
 ) -> Iterator[Issue]:
     """Yield an error for each primitive axis whose ``values`` are not monotonic.
 
-    For every primitive (non-composite) value-listing axis, the axis-ordering
-    policy is asked where the axis's ``values`` first break their required
-    ordering, given the reference system in ``systems`` that governs the axis's
-    coordinate identifier (`primitive_coordinate_identifier`). A returned index
+    For every value-listing axis whose ``dataType`` is omitted or ``"primitive"``
+    (not a composite or custom type), the axis-ordering policy is asked where the
+    axis's ``values`` first break their required ordering, given the reference
+    system in ``systems`` that governs the axis's coordinate identifier
+    (`primitive_coordinate_identifier`). A returned index
     becomes an `AxisNotMonotonic` error pointing at that value. ``None`` means
     nothing to report. Regular (``start``/``stop``/``num``) axes are monotonic by
     construction and skipped without materializing. This is a value-scanning
@@ -3641,9 +3644,12 @@ def _axis_monotonic_issues(
     >>> list(_axis_monotonic_issues(t_dom, (), None, t_systems, parsed))
     []
     """
-    # Primitive value-listing axes only: a regular (start/stop/num) axis has no
-    # ``values`` and is monotonic by construction, and a composite (tuple/polygon)
-    # axis is outside the primitive-axis MUST, so both are filtered out here.
+    # Value-listing axes whose dataType is omitted or "primitive" only: a regular
+    # (start/stop/num) axis has no ``values`` and is monotonic by construction, and
+    # Spec 6.1.1 states the ordering MUST, with the keyword, only 'If "dataType" is
+    # "primitive"', so a tuple, polygon, or custom dataType is outside it.
+    # Filtering here, before the policy is applied, keeps a custom checker to the
+    # axes the default checks.
     scannable = [
         (
             name,
@@ -3652,8 +3658,7 @@ def _axis_monotonic_issues(
             resolved.get((name, None)),
         )
         for name, axis in domain.axes.items()
-        if (values := axis.values) is not None
-        and axis.data_type not in ("tuple", "polygon")
+        if (values := axis.values) is not None and axis.data_type in (None, "primitive")
     ]
 
     # Apply the ordering policy to each: the first index where the values break
