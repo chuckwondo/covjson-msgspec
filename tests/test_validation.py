@@ -2549,6 +2549,53 @@ def test_custom_axis_order_checker_overrides_the_default() -> None:
 
 
 @pytest.mark.parametrize(
+    ("data_type", "expected"),
+    [
+        pytest.param(None, ["/axes/z/values/2"], id="omitted"),
+        pytest.param("primitive", ["/axes/z/values/2"], id="primitive"),
+        pytest.param("uor:Layer", [], id="custom"),
+    ],
+)
+def test_monotonic_check_applies_only_to_a_primitive_data_type(
+    data_type: str | None, expected: list[str]
+) -> None:
+    """Only an axis whose ``dataType`` is primitive must be ordered.
+
+    Spec Section 6.1.1 states the ordering MUST only 'If "dataType" is
+    "primitive"', the default, and states no ordering for a custom type. Guards
+    against reporting ``axis.not-monotonic``, an error, on a custom-type axis.
+    """
+    domain = _axis_domain(
+        Axis(values=(2.0, 0.0, 1.0), data_type=data_type),
+        ReferenceSystem.vertical(),
+        coord="z",
+    )
+
+    assert _not_monotonic_paths(domain) == expected
+
+
+def test_custom_axis_order_checker_is_not_asked_about_a_custom_data_type() -> None:
+    """A caller's ``axis_order_checker`` sees only primitive axes, as the default.
+
+    The checker receives ``(values, system)`` and cannot tell a custom-type axis
+    from a primitive one. Guards against it reporting ``axis.not-monotonic`` for an
+    ordering the spec leaves open, and against the default and a custom checker
+    disagreeing about which axes are checked.
+    """
+    domain = Domain(
+        axes={
+            "x": Axis.listed((0.0, 1.0)),
+            "layer": Axis(values=(0.0, 1.0), data_type="uor:Layer"),
+        }
+    )
+
+    # A checker that reports a break at index 1 on every axis it is asked about.
+    assert _not_monotonic_paths(domain, lambda values, system: 1) == [
+        "/axes/x/values/1"
+    ]
+
+
+@pytest.mark.parametrize(
     ("times", "expected"),
     [
         (("2020-01-01T00:00:00Z", "2020-01-02T00:00:00Z", "2020-01-03T00:00:00Z"), []),
