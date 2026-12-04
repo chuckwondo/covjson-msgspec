@@ -177,8 +177,10 @@ class Axis(CovJSONStruct, frozen=True):
     num: int | None = None
     # Wire name ``dataType``. The spec defines "primitive" (the default when
     # omitted), "tuple", and "polygon", but explicitly allows custom extension
-    # values (spec 6.1.1), so this stays a free string rather than a Literal. An
-    # unrecognized value is treated as primitive-like. ``None`` means "primitive".
+    # values (spec 6.1.1), so this stays a free string rather than a Literal.
+    # ``None`` means "primitive". The spec does not define the structure of a
+    # custom type's values: the export bridges and subsetting read them as
+    # primitive, and the value scans of `validate(check_values=True)` skip them.
     data_type: str | None = None
     coordinates: tuple[str, ...] | None = None
     bounds: tuple[float | str, ...] | None = None
