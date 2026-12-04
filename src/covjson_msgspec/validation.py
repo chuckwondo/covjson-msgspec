@@ -1057,6 +1057,11 @@ class TemporalLexicalForm(
     The value is on a time axis, or is the time component of a composite value.
     Spec 5.2 says these values SHOULD use one of the five ISO 8601 lexical forms,
     so this is a warning, not an error (per ADR-0002).
+
+    A custom dataType is never reported. Spec Section 6.1.1 states, without an
+    RFC 2119 keyword, that "The value of `"dataType"` determines the structure of
+    an axis value", and it defines no structure for a custom type, so none of its
+    values is known to be a time value.
     """
 
     value: str
@@ -2831,9 +2836,11 @@ def _temporal_columns(
     [`TemporalRS`][covjson_msgspec.TemporalRS] governs its coordinate identifier
     (`_ordering_kind`). A ``"tuple"`` axis has one column per identifier: the
     component at position ``k`` of each value (`_component_values`), at site
-    ``(name, k)``. A ``"polygon"`` axis has none. Any other axis is read as
-    primitive: one column, its ``coordinate_values``, under its single identifier
-    (`primitive_coordinate_identifier`), at site ``(name, None)``.
+    ``(name, k)``. An axis whose ``dataType`` is omitted or ``"primitive"`` has
+    one column, its ``coordinate_values``, under its single identifier
+    (`primitive_coordinate_identifier`), at site ``(name, None)``. A ``"polygon"``
+    axis has none, and neither does a custom ``dataType``, because the spec does
+    not define the structure of its values.
 
     Parameters
     ----------
@@ -2893,13 +2900,14 @@ def _temporal_columns(
                     for k, identifier in enumerate(coordinate_identifiers(axis, name))
                     if _ordering_kind(systems.get(identifier)) == "temporal"
                 )
-        case "polygon":
-            return
-        case _:
+        case None | "primitive":
             identifier = primitive_coordinate_identifier(axis, name)
 
             if _ordering_kind(systems.get(identifier)) == "temporal":
                 yield (name, None), axis.coordinate_values
+        case _:
+            # "polygon" or a custom dataType: no time column.
+            return
 
 
 def _temporal_form_issues(

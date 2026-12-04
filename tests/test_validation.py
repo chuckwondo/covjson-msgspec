@@ -1129,6 +1129,35 @@ def test_lexical_form_reports_each_site_of_a_duplicated_identifier() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("data_type", "expected"),
+    [
+        pytest.param(None, ["/axes/t/values/0"], id="omitted"),
+        pytest.param("primitive", ["/axes/t/values/0"], id="primitive"),
+        pytest.param("uor:Interval", [], id="custom"),
+    ],
+)
+def test_lexical_form_skips_a_custom_data_type(
+    data_type: str | None, expected: list[str]
+) -> None:
+    """A time axis is checked only when its ``dataType`` defines its values.
+
+    Spec Section 6.1.1 states, without an RFC 2119 keyword, that 'The value of
+    "dataType" determines the structure of an axis value', and defines none for a
+    custom type. Guards against reading each value of a custom-type axis as one
+    time value, which warns on a time interval that the custom type may define.
+    """
+    domain = _axis_domain(
+        Axis(values=("2020-01-01/2020-01-02",), data_type=data_type),
+        ReferenceSystem.temporal(calendar="Gregorian"),
+        coord="t",
+    )
+
+    issues = validate(domain, check_values=True).issues
+
+    assert [i.at for i in issues if isinstance(i, TemporalLexicalForm)] == expected
+
+
 def test_collection_referencing_is_inherited_into_member_domain() -> None:
     # The collection supplies referencing. The member's inline domain has none,
     # so resolution injects it and no missing-referencing issue is raised.
