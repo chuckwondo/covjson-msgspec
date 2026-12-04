@@ -340,6 +340,45 @@ def test_sel_method_delegate() -> None:
     assert _arr(sub, "v").values == (1.0, 5.0)
 
 
+# --- isel and sel -----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "data_type",
+    [
+        pytest.param(None, id="omitted"),
+        pytest.param("primitive", id="primitive"),
+        pytest.param("knmi:range", id="custom"),
+    ],
+)
+def test_subset_keeps_the_axis_data_type(data_type: str | None) -> None:
+    """A subset axis carries its source axis's ``dataType`` unchanged.
+
+    Spec Section 6.1.1 states, without an RFC 2119 keyword, that 'The value of
+    "dataType" determines the structure of an axis value'. Guards against a subset
+    that rebuilds the axis without it, so a custom-type axis comes back primitive
+    and re-encodes without its type.
+    """
+    cov = Coverage(
+        domain=Domain.point_series(
+            x=Axis.listed((1.0,)),
+            y=Axis.listed((2.0,)),
+            t=Axis(values=("2020-01-01", "2020-01-02"), data_type=data_type),
+        ),
+        ranges={
+            "v": NdArray(
+                data_type="float", values=(10.0, 20.0), shape=(2,), axis_names=("t",)
+            )
+        },
+    )
+    subsets = {"isel": isel(cov, t=1), "sel": sel(cov, t="2020-01-02")}
+
+    assert {name: _axis(sub, "t").data_type for name, sub in subsets.items()} == {
+        "isel": data_type,
+        "sel": data_type,
+    }
+
+
 # --- equivalence with xarray ------------------------------------------------
 
 

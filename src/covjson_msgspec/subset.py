@@ -463,6 +463,7 @@ def _select_axis(name: str, axis: Axis, selection: _AxisSelection) -> Axis:
     The selected coordinate values (and matching cell
     [`bounds`][covjson_msgspec.Axis.bounds], if any) are materialized into a listed
     axis, preserving the source axis's
+    [`data_type`][covjson_msgspec.Axis.data_type] and
     [`coordinates`][covjson_msgspec.Axis.coordinates]. A subset of a regular axis
     becomes listed since the selection need not stay evenly spaced.
 
@@ -525,7 +526,12 @@ def _select_axis(name: str, axis: Axis, selection: _AxisSelection) -> Axis:
             for bound in (axis.bounds[2 * position], axis.bounds[2 * position + 1])
         )
 
-    return Axis.listed(values, coordinates=axis.coordinates, bounds=bounds)
+    return Axis(
+        values=values,
+        data_type=axis.data_type,
+        coordinates=axis.coordinates,
+        bounds=bounds,
+    )
 
 
 def _subset_range(
