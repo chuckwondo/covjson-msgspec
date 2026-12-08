@@ -31,11 +31,12 @@ and reach the findings through `report.issues` (all), `report.errors`, or
 `report.warnings`. The report is deliberately not iterable or sized: `for x in
 report` and `len(report)` raise, so each call site names the view it means.
 
-To treat any error as fatal, decode-then-check in one step with `mode="raise"`,
-which raises `CovJSONValidationError` (carrying every error) instead of returning:
+To treat any error as fatal, call `raise_on_errors()` on the report. It raises
+`CovJSONValidationError` (carrying every error) when the report has an error,
+and otherwise returns the report:
 
 ```python
-validate(cov, mode="raise")               # raises if any error is found
+validate(cov).raise_on_errors()  # raises if any error is found
 ```
 
 The two tiers exist because they cost differently: the default pass is cheap and

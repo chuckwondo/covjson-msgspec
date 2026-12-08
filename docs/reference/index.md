@@ -14,3 +14,4 @@ name below is re-exported from the top-level `covjson_msgspec` package.
 - [Temporal](temporal.md)
 - [HTTP, media type & schema](media-type.md)
 - [Bridges](bridges.md): xarray, pandas, and geo.
+- [Exceptions](exceptions.md): the `CovJSONError` hierarchy.

@@ -118,6 +118,7 @@ nav:
       - Temporal: reference/temporal.md
       - HTTP, media type & schema: reference/media-type.md
       - Bridges: reference/bridges.md
+      - Exceptions: reference/exceptions.md
   - Design decisions:
       - Overview: design/index.md
       - Design tenets: design/tenets.md

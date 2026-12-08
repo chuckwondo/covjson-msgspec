@@ -55,8 +55,8 @@ fault as a [JSON Pointer][rfc6901]. A consumer can `match` on the variant to rea
 its typed payload, or read the string `code` for stringly work (logging,
 counting), and because the discriminant is a field, a whole report round-trips
 through JSON. The caller decides at the edge what to do with the report: ask
-`report.ok` for the verdict and read the findings via `report.issues`, or ask
-`validate()` to raise via `mode="raise"`.
+`report.ok` for the verdict and read the findings via `report.issues`, or call
+`report.raise_on_errors()` to raise.
 
 Best-effort reference resolution takes the pattern further: both the fetcher *and*
 the policy for how a batch reacts to failures are injected values.
@@ -134,10 +134,10 @@ along two axes, cost and severity:
   system defines a natural ordering). Skipping it lets a slightly-off array still
   decode and still pass the structural checks.
 - **Severity, not just presence, is graded.** Each finding is an error or a
-  warning. `mode="raise"` aborts only on an error. A SHOULD-level lapse such as a
-  temporal value outside the [recommended ISO 8601 lexical forms][spec-temporal] is
-  reported as a warning that a strict caller can act on and a lenient one can
-  ignore.
+  warning. `raise_on_errors()` raises only on an error. A SHOULD-level lapse
+  such as a temporal value outside the [recommended ISO 8601 lexical
+  forms][spec-temporal] is reported as a warning that a strict caller can act on
+  and a lenient one can ignore.
 
 Even a single validation rule can be an injected seam: the axis-monotonicity check
 takes an `axis_order_checker`, consulted only under `check_values`, so a caller can

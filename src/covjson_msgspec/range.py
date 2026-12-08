@@ -53,7 +53,6 @@ from covjson_msgspec._duration import to_iso_durations
 from covjson_msgspec._fetch import (
     AsyncFetch,
     Fetch,
-    ReferencedDocumentError,
     fetch_and_decode,
     fetch_and_decode_async,
 )
@@ -64,6 +63,7 @@ from covjson_msgspec._tiling import (
     non_positive_tile_sizes,
     variables_not_subdivided,
 )
+from covjson_msgspec.errors import ReferencedDocumentError
 
 if TYPE_CHECKING:
     import numpy.typing as npt
@@ -1678,7 +1678,7 @@ def _check_tile(
     >>> _check_tile(arr, arr.tile_sets[0], "0.covjson", (0,), tile)
     Traceback (most recent call last):
         ...
-    covjson_msgspec._fetch.ReferencedDocumentError: tile fetched from
+    covjson_msgspec.errors.ReferencedDocumentError: tile fetched from
     '0.covjson' does not match its slot: expected shape (1,), got (2,)
     """
     expected = _expected_tile_shape(arr.shape, tile_set.tile_shape, offsets)

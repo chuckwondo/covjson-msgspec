@@ -19,7 +19,7 @@ library's to make:
 
 - **Strictness.** The spec says "monotonically", not "strictly". Whether
   equal-adjacent values (a repeated coordinate) are a violation is a reading of
-  an ambiguous MUST, and this error aborts `validate(mode="raise")`, so
+  an ambiguous MUST, and this error makes `raise_on_errors()` raise, so
   over-flagging is costly.
 - **Which systems define a natural ordering.** The spec ties the MUST to that
   condition without enumerating which systems satisfy it (its reference-system
@@ -153,9 +153,9 @@ whose `assert_never` arm in `_ordering_kind` is what forces the decision. And
 that union gained a variant this ADR could not have classified: `OpaqueRS`, the
 refined form of a custom or malformed type. It is classified **unordered**, on
 the same reasoning as `IdentifierRS`: the library cannot know whether a type it
-does not recognize defines a natural ordering, and over-flagging aborts
-`validate(mode="raise")`. A caller who does know supplies an `AxisOrderChecker`,
-which is the escape hatch this ADR exists to provide.
+does not recognize defines a natural ordering, and over-flagging makes
+`raise_on_errors()` raise. A caller who does know supplies an
+`AxisOrderChecker`, which is the escape hatch this ADR exists to provide.
 
 [ADR-0017]: 0017-reference-systems-permissive-core-projection.md
 
@@ -185,7 +185,7 @@ The check now covers that rule too, through the same seam:
   it opens by wishing for "monotonically increasing in case of times for
   trajectories or point series", then settles point series as "increasing or
   decreasing". This ADR's conservative default applies, because the error
-  aborts `validate(mode="raise")`. An increasing-only reading would also break
+  makes `raise_on_errors()` raise. An increasing-only reading would also break
   the contract that `axis_order_checker=None` behaves as `require_monotonic()`,
   because passing `require_monotonic()` explicitly would then accept a reversed
   trajectory that the default rejects.

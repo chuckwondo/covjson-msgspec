@@ -119,7 +119,7 @@ the bug #208 reports.
 **Report it as a warning.** Rejected. A warning marks a document that is
 conformant but discouraged. This one is read as different data by different
 conformant readers, which is a correctness problem for any consumer downstream
-of it, and `validate(mode="raise")` should catch it.
+of it, and `raise_on_errors()` should catch it.
 
 **Normalize on decode: drop the stray members and keep `values`.** Rejected. It
 would agree with every reader's behavior, but decode dropping a spec-defined
@@ -133,7 +133,7 @@ reporting it.
 - A document carrying both forms now decodes and round-trips faithfully. A
   caller who never calls `validate` gets our reading, `values`, where
   covjson-reader would give another. The finding is error-severity, so
-  `validate(mode="raise")` rejects it.
+  `raise_on_errors()` rejects it.
 - Loosening decode is a compatible change. Tightening it back would not be.
   Nothing published carries a mixed form (zero across 175 axes), and this lands
   before 0.1.0, so the walk-back cost is bounded to that window.

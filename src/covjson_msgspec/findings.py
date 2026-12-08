@@ -152,7 +152,7 @@ class DomainCompositeOrdering(_Issue, frozen=True, tag="domain.composite-orderin
     follow the ordering of its `"t"` coordinate as defined in the corresponding
     reference system." So this is an error (per ADR-0002). Unlike Spec 6.1.1,
     the sentence does not say "increasing or decreasing". It is read the same
-    way, because this error aborts ``validate(mode="raise")`` and the text does
+    way, because this error makes ``raise_on_errors()`` raise and the text does
     not rule out a trajectory that runs backwards in time (ADR-0011, Amendment
     (#193)). So only a change of direction is a break, and ``at`` points at the
     ``t`` component of the value where it happens.
@@ -306,7 +306,7 @@ class DomainCoordinateReferencingKind(
     [`OpaqueRS`][covjson_msgspec.OpaqueRS]. Spec 7.2 states that "Custom types
     MAY be used with" a reference system's ``"type"``, and the library cannot
     know a custom type's kind, so a custom type is never flagged. Flagging it
-    would abort ``validate(mode="raise")`` on a document that may conform, the
+    would make ``raise_on_errors()`` raise on a document that may conform, the
     reasoning ADR-0011 applies to ordering.
 
     ``at`` points at the entry in a connection's ``coordinates`` that lists the

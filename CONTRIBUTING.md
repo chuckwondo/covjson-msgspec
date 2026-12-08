@@ -55,6 +55,7 @@ Core model (`src/covjson_msgspec/`):
 - `validation.py`: the opt-in, tiered `validate()`.
 - `findings.py`: the findings `validate()` reports (`Issue`, one struct per
   finding kind, and `Severity`).
+- `errors.py`: the `CovJSONError` hierarchy.
 - `_fetch.py`: the injected-fetcher seam (`Fetch` / `AsyncFetch`). The core never
   performs I/O.
 - `media_type.py` (HTTP helpers), `subset.py` (`isel` / `sel`), `_bridging.py`

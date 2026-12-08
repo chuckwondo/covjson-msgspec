@@ -57,9 +57,9 @@ ISO 8601 lexical form. Retaining both severities is a deliberate choice. The
 errors-only alternative is discussed below.
 
 A caller who wants decode to enforce conformance composes the two explicit
-steps. `validate` also offers a `mode="raise"` (which raises only on
-error-severity findings) and a `check_values=True` for the costly value scan
-that is skipped by default.
+steps. The report's `raise_on_errors()` raises only on error-severity findings,
+and `validate` offers a `check_values=True` for the costly value scan that is
+skipped by default.
 
 ## Alternatives considered
 
@@ -125,7 +125,7 @@ checks (#37) need.)
 - Decode stays permissive: a document with only cross-cutting problems still
   decodes and round-trips, and conformance checking is an explicit, opt-in step.
 - "I want decode that enforces conformance" composes already as decode followed
-  by `validate(..., mode="raise")`. If that two-step proves to be a common
+  by `validate(doc).raise_on_errors()`. If that two-step proves to be a common
   papercut, the layering-preserving move is a thin opt-in convenience (a
   `strict=`/`validate=` flag on `decode`, or a `decode_strict` helper), not
   making every decode pay the cost and lose permissive loading. This is noted as

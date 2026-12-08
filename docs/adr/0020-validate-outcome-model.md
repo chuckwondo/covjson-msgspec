@@ -24,9 +24,10 @@ Three facts shaped the choice.
 
 **"Is it valid?" is a real domain question with one definition, and it was not
 modeled.** The library defines *valid* as carrying no error-severity `Issue`.
-That definition existed in exactly one place, as an implementation detail inside
-`mode="raise"` (`tuple(i for i in issues if i.severity is Severity.ERROR)`), and
-nowhere on the public surface. Any caller wanting the verdict re-derived
+That definition existed in exactly one place, as an implementation detail of
+`validate`'s raise mode,
+`tuple(i for i in issues if i.severity is Severity.ERROR)`, and nowhere on the
+public surface. Any caller wanting the verdict re-derived
 `any(i.severity is Severity.ERROR for i in ...)` at its own call site.
 
 **The verdict is not a lazy question (the impossibility result).** Issues are
@@ -68,8 +69,9 @@ so there are no external callers to migrate.
   The report bundles three views (`issues`, `errors`, `warnings`), so an implicit
   `for x in report` or `len(report)` would silently pick one. Instead both raise
   `TypeError` and the caller names the view it means.
-- `__bool__` is annotated `-> NoReturn` and **raises** `ValueError`. `mode="raise"`
-  reuses the verdict: `if report.errors: raise CovJSONValidationError(report.errors)`.
+- `__bool__` is annotated `-> NoReturn` and **raises** `ValueError`.
+  `raise_on_errors()` reuses the verdict:
+  `if errors := self.errors: raise CovJSONValidationError(errors)`.
 
 `__bool__` raises rather than being omitted. With no `__len__` to fall back on,
 `bool(report)` would default to always-true, so `if validate(doc):` (or
@@ -91,11 +93,12 @@ under the `issues` key.
 
 **A: eager `Sequence[Issue]` plus a public `iter_issues()`.** Rejected. It
 leaves the verdict unmodeled: "valid = no error issue" would live in
-`mode="raise"` *and* in every verdict-wanting caller, so the one definition has
-no home (the one-source-of-truth cost). The lazy `iter_issues()` half is
-speculative: its only benefit is short-circuiting, which the impossibility result
-shows does not apply to the verdict question, and no consumer needs streaming
-(the internal lazy `_issues` pipeline is already there if one ever does).
+`validate`'s raise mode *and* in every verdict-wanting caller, so the one
+definition has no home (the one-source-of-truth cost). The lazy `iter_issues()`
+half is speculative: its only benefit is short-circuiting, which the
+impossibility result shows does not apply to the verdict question, and no
+consumer needs streaming (the internal lazy `_issues` pipeline is already there
+if one ever does).
 
 **B: `validate() -> Iterator[Issue]`.** Rejected, and dominated. A raw iterator
 models no verdict, is single-use, has `bool()` always `True` (the trap above with
@@ -126,8 +129,8 @@ not a `TypeError`.
 ## Consequences
 
 - The verdict has one public home. `report.ok` answers "is it valid?" and
-  `mode="raise"` is defined in terms of `report.errors`, so the definition of
-  *valid* exists once.
+  `raise_on_errors()` is defined in terms of `report.errors`, so the definition
+  of *valid* exists once.
 - Call sites reach the findings through a named accessor: `report.issues` (all),
   `report.errors`, or `report.warnings`. Iterating, unpacking, indexing, or
   `len`-ing the result goes through `.issues`. Comparisons move from `== []` to

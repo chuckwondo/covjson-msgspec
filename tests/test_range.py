@@ -118,9 +118,7 @@ def test_values_as_raises_msgspec_error_on_mismatch(
     values: tuple[float | int | str | None, ...],
 ) -> None:
     # The error contract is msgspec.ValidationError (the same error a bare decode
-    # raises), deliberately not the library's CovJSONValidationError, which
-    # validate(mode="raise") uses. The two doors, one for consuming and one for
-    # reporting, keep distinct error types.
+    # raises).
     with pytest.raises(msgspec.ValidationError):
         NdArray(data_type=data_type, values=values).values_as(dtype)
 

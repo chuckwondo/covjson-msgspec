@@ -38,10 +38,11 @@ and domain must agree) even though it reports on a range, while
 ``range.value-type-mismatch`` is intrinsic to a range and stays ``range.*``.
 The ``axis.*`` / ``domain.*`` split is that same shape one level down.
 
-Pass ``mode="raise"`` to raise a `CovJSONValidationError` instead when any
-error-severity issue is found, and ``check_values=True`` to add the
-value-scanning checks that are skipped by default (each value matching its
-range's ``dataType``, and categorical codes being defined).
+Call `ValidationReport.raise_on_errors` on the report to raise a
+`CovJSONValidationError` instead when it carries any error-severity issue, and
+pass ``check_values=True`` to add the value-scanning checks that are skipped by
+default (each value matching its range's ``dataType``, and categorical codes
+being defined).
 
 The per-domain-type axis rules live in the `DOMAIN_TYPE_RULES` registry, keyed by
 `DomainType`. The registry is a plain dict: add or replace an entry to teach
@@ -60,7 +61,7 @@ import re
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from functools import cache
 from itertools import chain, pairwise
-from typing import Any, Literal, NoReturn, TypeGuard, assert_never, cast
+from typing import Any, Literal, NoReturn, Self, TypeGuard, assert_never, cast
 
 import langcodes
 import msgspec
@@ -88,6 +89,7 @@ from covjson_msgspec.coverage import (
     CoverageJSON,
 )
 from covjson_msgspec.domain import Domain
+from covjson_msgspec.errors import CovJSONValidationError
 from covjson_msgspec.findings import (
     AxisBoundsLength,
     AxisCompositeArity,
@@ -169,8 +171,8 @@ _ValueSite = tuple[str, int | None]
 class ValidationReport(msgspec.Struct, frozen=True):
     """The findings from `validate`, bundled with the valid/invalid verdict.
 
-    Returned by `validate` in the default ``mode="collect"``. A frozen value
-    carrier, like [`ResolveReport`][covjson_msgspec.ResolveReport] and
+    Returned by `validate`. A frozen value carrier, like
+    [`ResolveReport`][covjson_msgspec.ResolveReport] and
     [`AssembleReport`][covjson_msgspec.AssembleReport]. Unlike those it has no
     recovered value to carry, so the findings are the whole payload and the
     verdict is computed over them.
@@ -265,6 +267,52 @@ class ValidationReport(msgspec.Struct, frozen=True):
         """Whether the document is valid: it carries no error-severity `Issue`."""
         return not self.errors
 
+    def raise_on_errors(self) -> Self:
+        """Raise the error-severity findings, or return the report unchanged.
+
+        A caller that treats an invalid document as a failure can do so in one
+        expression, ``validate(doc).raise_on_errors()``, and still read the
+        warnings of a valid one from the returned report.
+
+        Returns
+        -------
+        ValidationReport
+            This report, when `errors` is empty.
+
+        Raises
+        ------
+        CovJSONValidationError
+            If `errors` is non-empty. It carries the errors, not the warnings.
+
+        Examples
+        --------
+        >>> from covjson_msgspec import (
+        ...     Axis, Domain, ReferenceSystem, ReferenceSystemConnection
+        ... )
+        >>> ref = ReferenceSystemConnection(
+        ...     coordinates=("x", "y"), system=ReferenceSystem.geographic()
+        ... )
+        >>> grid = Domain.grid(
+        ...     x=Axis.regular(0, 10, 3), y=Axis.regular(0, 10, 3), referencing=[ref]
+        ... )
+        >>> validate(grid).raise_on_errors()
+        ValidationReport(issues=())
+
+        A Grid domain missing its ``y`` axis raises:
+
+        >>> incomplete = Domain(
+        ...     axes={"x": Axis.listed((1.0,))}, domain_type="Grid", referencing=[ref]
+        ... )
+        >>> validate(incomplete).raise_on_errors()
+        Traceback (most recent call last):
+            ...
+        covjson_msgspec.errors.CovJSONValidationError: Grid domain requires a 'y' axis
+        """
+        if errors := self.errors:
+            raise CovJSONValidationError(errors)
+
+        return self
+
     def __bool__(self) -> NoReturn:
         """Refuse a truth value: ``if report`` conflates "has issues" with "valid".
 
@@ -295,22 +343,6 @@ class ValidationReport(msgspec.Struct, frozen=True):
 AxisOrderChecker = Callable[
     [Sequence[AxisValue], ResolvedReferenceSystem | None], int | None
 ]
-
-
-class CovJSONValidationError(Exception):
-    """Raised by ``validate(..., mode="raise")`` when an error issue is found.
-
-    The full list of error-severity `Issue` records is available on the
-    ``issues`` attribute.
-    """
-
-    def __init__(self, issues: tuple[Issue, ...]) -> None:
-        """Store the error issues and build a summary from the first one's message."""
-        self.issues = tuple(issues)
-        count = len(self.issues)
-        summary = str(self.issues[0]) if self.issues else "validation failed"
-        suffix = "" if count <= 1 else f" (and {count - 1} more)"
-        super().__init__(f"{summary}{suffix}")
 
 
 class DomainType(enum.StrEnum):
@@ -468,7 +500,6 @@ def validate(
     *,
     check_values: bool = False,
     axis_order_checker: AxisOrderChecker | None = None,
-    mode: Literal["collect", "raise"] = "collect",
 ) -> ValidationReport:
     """Check a CoverageJSON document for cross-cutting, document-level problems.
 
@@ -517,10 +548,6 @@ def validate(
         or a custom callable to order a non-standard calendar). To silence the
         check while keeping the other value scans, pass a checker that always
         returns ``None``.
-    mode
-        ``"collect"`` (default) returns a `ValidationReport` of every finding.
-        ``"raise"`` raises a `CovJSONValidationError` if any error-severity issue
-        is found, and otherwise returns the (warning-only) report.
 
     Returns
     -------
@@ -528,11 +555,6 @@ def validate(
         The findings (in document order) bundled with the valid/invalid verdict.
         Ask ``report.ok`` for validity, ``report.errors`` / ``report.warnings``
         to split by severity, or read ``report.issues`` for every finding.
-
-    Raises
-    ------
-    CovJSONValidationError
-        If ``mode="raise"`` and at least one error-severity issue is found.
 
     Notes
     -----
@@ -578,13 +600,6 @@ def validate(
     >>> issue.at
     '/axes/y'
 
-    In ``"raise"`` mode the same document raises:
-
-    >>> validate(incomplete, mode="raise")
-    Traceback (most recent call last):
-        ...
-    covjson_msgspec.validation.CovJSONValidationError: Grid domain requires a 'y' axis
-
     A range whose name matches no parameter in scope has no parameter at all, a
     MUST violation, so it is an error:
 
@@ -608,14 +623,9 @@ def validate(
     >>> validate(cov).issues[0].code == "coverage.missing-parameters"
     True
     """
-    report = ValidationReport(
+    return ValidationReport(
         issues=tuple(_issues(obj, check_values, axis_order_checker))
     )
-
-    if mode == "raise" and (errors := report.errors):
-        raise CovJSONValidationError(errors)
-
-    return report
 
 
 def _issues(
@@ -627,10 +637,10 @@ def _issues(
 
     The pure core of `validate`: it threads no accumulator and performs no
     effects, so each branch is just the composition of the relevant checkers.
-    `validate` is the shell that materializes this into a list and applies
-    ``mode``. The ``check_values`` flag is forwarded to the value-scanning
-    checkers (which are otherwise skipped), and ``axis_order_checker`` (the
-    axis-ordering policy, defaulting to `require_monotonic`) with it.
+    `validate` is the shell that materializes this into a report. The
+    ``check_values`` flag is forwarded to the value-scanning checkers (which are
+    otherwise skipped), and ``axis_order_checker`` (the axis-ordering policy,
+    defaulting to `require_monotonic`) with it.
 
     Parameters
     ----------
@@ -2900,7 +2910,7 @@ def require_monotonic(*, strict: bool = False) -> AxisOrderChecker:
 
     By default the check is non-strict: only a genuine direction reversal is a
     break, so equal-adjacent values pass (Spec 6.1.1 says "monotonically", not
-    "strictly", and this is an error that aborts ``mode="raise"``). Pass
+    "strictly", and an error here makes ``raise_on_errors()`` raise). Pass
     ``strict=True`` to also reject equal-adjacent values.
 
     Parameters

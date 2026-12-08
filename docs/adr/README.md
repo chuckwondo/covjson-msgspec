@@ -30,13 +30,17 @@ the record still resolves to names that exist (#115 renamed
 rewrote its Context to adopt the spec's "custom member" over "foreign member"),
 to sharpen its reasoning as a decision proves itself (#76 added a paragraph to
 [ADR-0002](0002-opt-in-tiered-validation.md) distinguishing which local
-invariants belong at construction), or to record a rejected alternative
-surfaced afterwards.
+invariants belong at construction), to record a rejected alternative surfaced
+afterwards, or to tighten a decision before anything implements it (#332
+tightened [ADR-0024](0024-raise-or-report.md)'s `CovJSONValidationError` from
+at least one error-severity issue to only error-severity issues).
 
 The test: does the edit change what the ADR decided, or why? If not, it is
-maintenance. Make it. If so, supersede instead. Renaming a code an ADR cites
-leaves its decision untouched, so sweep it. A stale identifier only makes the
-record a dead reference.
+maintenance. Make it. If so, supersede instead, unless the edit tightens a
+decision (narrows what it permits) that nothing implements yet: no code or
+caller relies on the looser form, and git history keeps it. Renaming a code an
+ADR cites leaves its decision untouched, so sweep it. A stale identifier only
+makes the record a dead reference.
 
 ## Format
 
@@ -115,10 +119,10 @@ CLAUDE.md.
   only primitive/custom axes
 - [ADR-0020](0020-validate-outcome-model.md): `validate()` returns a frozen
   `ValidationReport` value (the issues plus `.ok` / `.errors` / `.warnings`),
-  giving the "is it valid?" verdict one public home that `mode="raise"` reuses.
-  The report exposes named accessors only (no `__iter__` / `__len__`, so each call
-  site names its view) and `__bool__` raises via `NoReturn`. The JSON form becomes
-  `{"issues": [...]}`
+  giving the "is it valid?" verdict one public home that `raise_on_errors()`
+  reuses. The report exposes named accessors only (no `__iter__` / `__len__`, so
+  each call site names its view) and `__bool__` raises via `NoReturn`. The JSON
+  form becomes `{"issues": [...]}`
 - [ADR-0021](0021-durations-as-iso-8601-strings.md): a duration crosses the wire
   as an ISO 8601 duration string formatted from the unit the source array
   declares (`"P1Y"`, `"PT15M"`), converted in one shared home so the NumPy and

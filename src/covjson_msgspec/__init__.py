@@ -13,7 +13,6 @@ from importlib.metadata import PackageNotFoundError, version
 from covjson_msgspec._best_effort import (
     FailureKind,
     FailureStrategy,
-    FetchError,
     FetchFailure,
     Verdict,
     collect_all,
@@ -21,7 +20,7 @@ from covjson_msgspec._best_effort import (
     halt_on_unrecoverable,
     stop_after,
 )
-from covjson_msgspec._fetch import AsyncFetch, Fetch, ReferencedDocumentError
+from covjson_msgspec._fetch import AsyncFetch, Fetch
 from covjson_msgspec.axis import Axis
 from covjson_msgspec.coverage import (
     Coverage,
@@ -34,6 +33,24 @@ from covjson_msgspec.coverage import (
     encode,
 )
 from covjson_msgspec.domain import Domain
+from covjson_msgspec.errors import (
+    AxisNotFoundError,
+    CovJSONDecodeError,
+    CovJSONError,
+    CovJSONValidationError,
+    EmptySelectionError,
+    FetchError,
+    LabelNotFoundError,
+    NonNumericAxisError,
+    NotConvertibleError,
+    NotSupportedError,
+    PositionOutOfRangeError,
+    ReferencedDocumentError,
+    TileSetOutOfRangeError,
+    UnresolvedReferenceError,
+    UnsupportedMediaTypeError,
+    ValueOverflowError,
+)
 from covjson_msgspec.findings import Issue, Severity
 from covjson_msgspec.geo import to_geojson, to_geopandas
 from covjson_msgspec.i18n import I18n, i18n
@@ -84,7 +101,6 @@ from covjson_msgspec.subset import isel, sel
 from covjson_msgspec.temporal import to_datetime
 from covjson_msgspec.validation import (
     DOMAIN_TYPE_RULES,
-    CovJSONValidationError,
     DomainType,
     DomainTypeRule,
     ValidationReport,
@@ -108,9 +124,12 @@ __all__ = [
     "AssembleReport",
     "AsyncFetch",
     "Axis",
+    "AxisNotFoundError",
     "Category",
     "CategoryEncoding",
     "Concept",
+    "CovJSONDecodeError",
+    "CovJSONError",
     "CovJSONValidationError",
     "Coverage",
     "CoverageCollection",
@@ -118,6 +137,7 @@ __all__ = [
     "Domain",
     "DomainType",
     "DomainTypeRule",
+    "EmptySelectionError",
     "FailureKind",
     "FailureStrategy",
     "Fetch",
@@ -127,11 +147,16 @@ __all__ = [
     "I18n",
     "IdentifierRS",
     "Issue",
+    "LabelNotFoundError",
     "NdArray",
+    "NonNumericAxisError",
+    "NotConvertibleError",
+    "NotSupportedError",
     "ObservedProperty",
     "OpaqueRS",
     "Parameter",
     "ParameterGroup",
+    "PositionOutOfRangeError",
     "ProjectedCRS",
     "Range",
     "ReferenceFailure",
@@ -145,9 +170,13 @@ __all__ = [
     "TemporalRS",
     "TileFailure",
     "TileSet",
+    "TileSetOutOfRangeError",
     "TiledNdArray",
     "Unit",
+    "UnresolvedReferenceError",
+    "UnsupportedMediaTypeError",
     "ValidationReport",
+    "ValueOverflowError",
     "Verdict",
     "VerticalCRS",
     "__version__",

@@ -142,10 +142,10 @@ is released yet, there is no compatibility cost to the uniform default.
   to reference resolution (#31), which reuses `collect` / `collect_async`
   verbatim. #31 needs no separate ADR. The async/concurrency layer on top of the
   seam is explicitly *not* covered here (it rides with #32 if picked up).
-- A `ReferencedDocumentError` (a `ValueError` subclass) is raised at the shared
-  fetch/decode seam so a *decode* failure is distinguishable from a *fetch*
-  failure a caller's own fetcher raises. This is non-breaking for existing
-  `except ValueError` handlers.
+- A `ReferencedDocumentError` (a `CovJSONError` and `ValueError` subclass) is
+  raised at the shared fetch/decode seam so a *decode* failure is
+  distinguishable from a *fetch* failure a caller's own fetcher raises. This is
+  non-breaking for existing `except ValueError` handlers.
 - **Reference resolution fetches per site, not per unique URL.** Applying the seam
   to `resolve_references` / `_async` (#31), each reference *site* (a coverage's
   domain, or one range, tagged with its `coverage_index`) is one fetch attempt,
