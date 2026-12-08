@@ -28,20 +28,13 @@ from covjson_msgspec import (
     validate,
 )
 from covjson_msgspec.axis import AxisValue
-from covjson_msgspec.range import TileSet
-from covjson_msgspec.referencing import (
-    OpaqueRS,
-    ReferenceSystem,
-    ResolvedReferenceSystem,
-)
-from covjson_msgspec.validation import (
+from covjson_msgspec.findings import (
     AxisBoundsLength,
     AxisCompositeArity,
     AxisCompositeValueShape,
     AxisCoordinatesNotOmitted,
     AxisFormConflict,
     AxisNotMonotonic,
-    AxisOrderChecker,
     AxisPolygonPositionArity,
     AxisPolygonRingNotClosed,
     AxisPolygonRingTooShort,
@@ -81,8 +74,14 @@ from covjson_msgspec.validation import (
     TiledNdArrayTileShapeTooLarge,
     TiledNdArrayUrlTemplateMissingVariable,
     TiledNdArrayUrlTemplateUnknownVariable,
-    require_monotonic,
 )
+from covjson_msgspec.range import TileSet
+from covjson_msgspec.referencing import (
+    OpaqueRS,
+    ReferenceSystem,
+    ResolvedReferenceSystem,
+)
+from covjson_msgspec.validation import AxisOrderChecker, require_monotonic
 from fetchers import store_fetcher
 
 # A minimal valid referencing array. Domains and coverages built for the

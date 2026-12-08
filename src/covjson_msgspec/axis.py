@@ -4,7 +4,7 @@ An axis describes the coordinate values along one domain dimension. A single
 `Axis` type models every CoverageJSON shape. We read the two numeric forms as
 exclusive, but spec 6.1.1 does not state that, so an axis carrying both decodes
 and `covjson_msgspec.validate` reports it as ``axis.form-conflict``
-(`covjson_msgspec.validation.AxisFormConflict` carries the derivation):
+(`covjson_msgspec.findings.AxisFormConflict` carries the derivation):
 
 * **value-listing**: an explicit ``values`` array.
 * **regular**: ``start`` / ``stop`` / ``num``, the compact notation for a

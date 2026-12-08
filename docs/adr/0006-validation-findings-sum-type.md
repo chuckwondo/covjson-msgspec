@@ -117,7 +117,7 @@ call.
 - A report of findings encodes to a machine-readable form (`code` is the wire
   discriminant) and decodes back to the exact variants (a new capability).
 - The 21 variant classes are public (a consumer needs them to `match` /
-  `isinstance`), importable from `covjson_msgspec.validation`. The top-level
+  `isinstance`), importable from `covjson_msgspec.findings`. The top-level
   package exports the `Issue` union, `Severity`, `validate`, and
   `CovJSONValidationError`, not the individual variants.
 - `Issue.code` is now a `str` (the tag), not an enum member. String matching

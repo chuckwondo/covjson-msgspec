@@ -34,6 +34,7 @@ from covjson_msgspec.coverage import (
     encode,
 )
 from covjson_msgspec.domain import Domain
+from covjson_msgspec.findings import Issue, Severity
 from covjson_msgspec.geo import to_geojson, to_geopandas
 from covjson_msgspec.i18n import I18n, i18n
 from covjson_msgspec.media_type import (
@@ -86,8 +87,6 @@ from covjson_msgspec.validation import (
     CovJSONValidationError,
     DomainType,
     DomainTypeRule,
-    Issue,
-    Severity,
     ValidationReport,
     validate,
 )

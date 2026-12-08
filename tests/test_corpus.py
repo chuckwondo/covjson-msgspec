@@ -15,7 +15,7 @@ import msgspec
 import pytest
 
 from covjson_msgspec import CoverageJSON, Issue, decode, encode, validate
-from covjson_msgspec.validation import Severity
+from covjson_msgspec.findings import Severity
 
 _CORPUS = pathlib.Path(__file__).parent / "corpus"
 _PLAYGROUND = sorted((_CORPUS / "playground").rglob("*.covjson"))

@@ -77,7 +77,7 @@ and the validator.
 **Public surface stays minimal.** The top-level package exports only
 `to_datetime`. `resolve`, the three arms, and `Precision` are imported from
 `covjson_msgspec.temporal`, mirroring how the `Issue` variants are reached from
-`covjson_msgspec.validation`.
+`covjson_msgspec.findings`.
 
 ## Alternatives considered
 
