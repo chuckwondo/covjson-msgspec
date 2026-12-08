@@ -28,20 +28,13 @@ from covjson_msgspec import (
     validate,
 )
 from covjson_msgspec.axis import AxisValue
-from covjson_msgspec.range import TileSet
-from covjson_msgspec.referencing import (
-    OpaqueRS,
-    ReferenceSystem,
-    ResolvedReferenceSystem,
-)
-from covjson_msgspec.validation import (
+from covjson_msgspec.findings import (
     AxisBoundsLength,
     AxisCompositeArity,
     AxisCompositeValueShape,
     AxisCoordinatesNotOmitted,
     AxisFormConflict,
     AxisNotMonotonic,
-    AxisOrderChecker,
     AxisPolygonPositionArity,
     AxisPolygonRingNotClosed,
     AxisPolygonRingTooShort,
@@ -81,8 +74,14 @@ from covjson_msgspec.validation import (
     TiledNdArrayTileShapeTooLarge,
     TiledNdArrayUrlTemplateMissingVariable,
     TiledNdArrayUrlTemplateUnknownVariable,
-    require_monotonic,
 )
+from covjson_msgspec.range import TileSet
+from covjson_msgspec.referencing import (
+    OpaqueRS,
+    ReferenceSystem,
+    ResolvedReferenceSystem,
+)
+from covjson_msgspec.validation import AxisOrderChecker, require_monotonic
 from fetchers import store_fetcher
 
 # A minimal valid referencing array. Domains and coverages built for the
@@ -1947,21 +1946,29 @@ def test_tiled_ndarray_range_inside_coverage_is_validated() -> None:
     assert issue.at == "/ranges/t/tileSets/0/tileShape/0"
 
 
-def test_raise_mode_raises_on_error() -> None:
-    domain = Domain(
-        axes={"x": Axis.listed((1.0,))}, domain_type="Grid", referencing=_REF
-    )
+def test_raise_on_errors_raises_the_errors() -> None:
+    """The warning stays behind, so passing every issue would fail the guard."""
+    error = DomainMissingAxis(at="/axes/y", domain_type="Grid", axis="y")
+    warning = TemporalLexicalForm(at="/axes/t/values/0", value="2020-13-01")
+    report = ValidationReport(issues=(error, warning))
 
     with pytest.raises(CovJSONValidationError) as excinfo:
-        validate(domain, mode="raise")
+        report.raise_on_errors()
 
-    assert excinfo.value.issues
-    assert excinfo.value.issues[0].code == "domain.missing-axis"
+    assert excinfo.value.issues == (error,)
 
 
-# A test that ``mode="raise"`` returns warning-only issues without raising
-# returns with #37, which reintroduces SHOULD-level (warning) checks. After #35
-# the warning tier has no producer, so no real document can exercise that path.
+@pytest.mark.parametrize(
+    "issues",
+    [(), (TemporalLexicalForm(at="/axes/t/values/0", value="2020-13-01"),)],
+)
+def test_raise_on_errors_returns_a_report_without_errors(
+    issues: tuple[Issue, ...],
+) -> None:
+    """A valid report passes through, so a call can chain on it."""
+    report = ValidationReport(issues=issues)
+
+    assert report.raise_on_errors() is report
 
 
 def test_i18n_invalid_tag_in_parameter_label() -> None:
@@ -2684,8 +2691,8 @@ def test_composite_t_ordering_is_skipped_for_an_unregistered_domain_type() -> No
 
     The ordering MUST is stated for Trajectory and Section alone, so a custom
     domain type with a ``t`` in its composite is not held to it. Guards against
-    flagging every tuple axis that includes ``t``, which would abort
-    ``mode="raise"`` on a document the spec does not constrain.
+    flagging every tuple axis that includes ``t``, which would make
+    ``raise_on_errors()`` raise on a document the spec does not constrain.
     """
     domain = _composite_domain(
         "https://example.org/Flight",

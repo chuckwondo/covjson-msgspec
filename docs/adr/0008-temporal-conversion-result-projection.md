@@ -77,7 +77,7 @@ and the validator.
 **Public surface stays minimal.** The top-level package exports only
 `to_datetime`. `resolve`, the three arms, and `Precision` are imported from
 `covjson_msgspec.temporal`, mirroring how the `Issue` variants are reached from
-`covjson_msgspec.validation`.
+`covjson_msgspec.findings`.
 
 ## Alternatives considered
 
@@ -96,7 +96,7 @@ convenience built over the union.
 **A raising converter.** Rejected. Raising on a spec-legal document value
 fights the functional-core tenet ([ADR-0007]) and does not compose over an axis
 (one paleo value would abort a bulk `map`). Raising stays in
-`validate(mode="raise")`, the sanctioned shell.
+`raise_on_errors()`, the sanctioned shell.
 
 **Validating in `__post_init__`.** Rejected on tier discipline ([ADR-0002]).
 The check is non-local (temporal-ness is defined by the domain's `referencing`,

@@ -37,7 +37,7 @@ from typing import Generic, TypeAlias, TypeVar
 
 import msgspec
 
-from covjson_msgspec._fetch import ReferencedDocumentError
+from covjson_msgspec.errors import FetchError, ReferencedDocumentError
 
 
 class FailureKind(StrEnum):
@@ -260,34 +260,6 @@ def stop_after(limit: int) -> FailureStrategy[FetchFailure]:
         return Verdict.HALT if len(sofar) + 1 >= limit else Verdict.COLLECT
 
     return strategy
-
-
-class FetchError(Exception):
-    """Raised when a best-effort batch halts on a failure.
-
-    The failures collected up to and including the one that halted the batch are
-    available on the ``failures`` attribute. The partial result (the documents
-    that did load) is deliberately not carried, since halting means "abort, no
-    artifact." Use `collect_all` if you want the partial result instead.
-
-    Examples
-    --------
-    >>> a = FetchFailure(url="a", kind=FailureKind.TRANSIENT, message="boom")
-    >>> b = FetchFailure(url="b", kind=FailureKind.UNRECOVERABLE, message="bad")
-    >>> err = FetchError((a, b))
-    >>> str(err)
-    'transient fetching a: boom (and 1 more)'
-    >>> len(err.failures)
-    2
-    """
-
-    def __init__(self, failures: tuple[FetchFailure, ...]) -> None:
-        """Store the failures and build a summary from the first one's message."""
-        self.failures = failures
-        count = len(failures)
-        summary = str(failures[0]) if failures else "fetch failed"
-        suffix = "" if count <= 1 else f" (and {count - 1} more)"
-        super().__init__(f"{summary}{suffix}")
 
 
 def collect(

@@ -31,6 +31,8 @@ from typing import TypeVar
 
 import msgspec
 
+from covjson_msgspec.errors import ReferencedDocumentError
+
 # A user-supplied callable mapping a referenced document's URL to its raw bytes.
 # The caller is free to satisfy the request from the network, a cache, or a local
 # store, so the core stays I/O-free and offline-testable. `AsyncFetch` is the
@@ -39,20 +41,6 @@ Fetch = Callable[[str], bytes]
 AsyncFetch = Callable[[str], Awaitable[bytes]]
 
 _T = TypeVar("_T")
-
-
-class ReferencedDocumentError(ValueError):
-    """A document fetched from a URL is not the CoverageJSON that was expected.
-
-    Raised while resolving a URL reference or assembling a tiled array: either the
-    bytes returned for a referenced document are not valid CoverageJSON of the
-    expected type, or they decoded but do not meet what the referring document
-    requires of them (a tile that does not match its slot). It subclasses
-    `ValueError` (so ``except ValueError`` keeps working), while the dedicated type
-    distinguishes a failure in the *document* (it is the wrong thing, so retrying
-    the same URL will not help) from a *fetch* failure a caller's own fetcher may
-    raise (which may be transient, and may itself be a bare `ValueError`).
-    """
 
 
 def fetch_and_decode(fetch: Fetch, url: str, decoder: msgspec.json.Decoder[_T]) -> _T:

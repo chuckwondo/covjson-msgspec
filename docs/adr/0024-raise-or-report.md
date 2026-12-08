@@ -91,7 +91,7 @@ ends in `Error`, following [PEP 8].
 | --- | --- | --- |
 | `CovJSONDecodeError` | `ValueError` | `.code`: malformed JSON, schema mismatch, broken invariant |
 | `UnsupportedMediaTypeError` | `ValueError` | `.content_type` |
-| `CovJSONValidationError` | `ValueError` | `.issues`, at least one of them an error |
+| `CovJSONValidationError` | `ValueError` | `.issues`, each an error |
 | `UnresolvedReferenceError` | `ValueError` | `.at` |
 | `NotConvertibleError` | `ValueError` | `.code` |
 | `ValueOverflowError` | `OverflowError` | `.index`, `.value`, `.target` |
@@ -140,9 +140,9 @@ ends in `Error`, following [PEP 8].
   message in quotes. The base's method comes ahead of `KeyError`'s in each
   subclass's method resolution order.
 - **Neither multi-item exception can be empty.** `CovJSONValidationError`
-  requires an error-severity issue and `FetchError` a failure. The tenet's
-  constant-time limit on `__post_init__` protects decoding speed, and exceptions
-  are never decoded.
+  requires one or more issues, each an error, and `FetchError` a failure. The
+  tenet's constant-time limit on `__post_init__` protects decoding speed, and
+  exceptions are never decoded.
 - **`ReferencedDocumentError` moves under `CovJSONError`**, keeping
   `ValueError`, because its docstring defines it as a failure in the document.
   Its role as the fetch path's classifier is left to the fetch seam's own
