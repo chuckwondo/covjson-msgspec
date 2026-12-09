@@ -121,3 +121,42 @@ def test_category_with_i18n_label_is_unhashable() -> None:
     # The i18n label is a dict, so the struct is immutable but not hashable.
     with pytest.raises(TypeError):
         hash(Category(id="1", label=i18n("Water")))
+
+
+def test_continuous_builder_allows_a_dimensionless_quantity() -> None:
+    # Spec 3: a parameter MAY have a unit. A dimensionless quantity omits it.
+    param = Parameter.continuous(ObservedProperty(label={"en": "Ratio"}))
+    assert param.unit is None
+    assert param.category_encoding is None
+    assert msgspec.json.decode(msgspec.json.encode(param), type=Parameter) == param
+
+
+def test_categorical_builder_allows_a_missing_encoding() -> None:
+    # Spec 3: categoryEncoding is optional. The builder must not require it.
+    land = ObservedProperty(
+        label={"en": "Land"},
+        categories=(Category(id="1", label={"en": "Water"}),),
+    )
+    param = Parameter.categorical(land)
+    assert param.unit is None
+    assert param.category_encoding is None
+    assert msgspec.json.decode(msgspec.json.encode(param), type=Parameter) == param
+
+
+def test_categorical_builder_rejects_a_property_without_categories() -> None:
+    # __post_init__ only rejects a missing categories list when an encoding is
+    # present. The builder has to reject that property on its own, or omitting
+    # the encoding would construct a continuous parameter.
+    with pytest.raises(ValueError, match=r"Parameter\.categorical\(\) requires"):
+        Parameter.categorical(ObservedProperty(label={"en": "Ratio"}))
+
+
+def test_continuous_builder_rejects_categories_without_a_unit() -> None:
+    # The unit/categories exclusion in __post_init__ only runs when a unit is
+    # set. Omitting the unit must not let a categorical property through.
+    land = ObservedProperty(
+        label={"en": "Land"},
+        categories=(Category(id="1", label={"en": "Water"}),),
+    )
+    with pytest.raises(ValueError, match="categories"):
+        Parameter.continuous(land)
