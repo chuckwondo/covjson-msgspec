@@ -1439,6 +1439,34 @@ def test_from_datatree_single_node_root_data() -> None:
     assert _dom(collection.coverages[0]).domain_type == "Grid"
 
 
+@pytest.mark.parametrize(
+    ("groups", "expected"),
+    [
+        ({"science/grid1": 1.0, "science/grid2": 2.0}, [(1.0, 2.0), (2.0, 3.0)]),
+        (
+            {"/": 0.0, "a": 10.0, "a/deeper": 20.0},
+            [(0.0, 1.0), (10.0, 11.0), (20.0, 21.0)],
+        ),
+    ],
+)
+def test_from_datatree_keeps_data_at_every_depth(
+    groups: dict[str, float], expected: list[tuple[float, float]]
+) -> None:
+    tree = xr.DataTree.from_dict(  # pyright: ignore[reportUnknownMemberType]
+        {
+            path: xr.Dataset(
+                {"v": ("x", [value, value + 1.0], {"units": "K"})},
+                coords={"x": [0.0, 1.0]},
+            )
+            for path, value in groups.items()
+        }
+    )
+
+    assert [
+        _nd(coverage, "v").values for coverage in from_datatree(tree).coverages
+    ] == expected
+
+
 def test_to_xarray_propagates_a_range_value_error() -> None:
     # to_numpy projects rather than coerces, so a value that does not match its
     # dataType raises out through the bridge. Both entry points document that,
