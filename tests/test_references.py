@@ -303,3 +303,31 @@ def _tiled() -> TiledNdArray:
         shape=(2,),
         tile_sets=(TileSet(tile_shape=(1,), url_template="tiles/{x}.covjson"),),
     )
+
+
+def test_collect_all_names_missing_reference_exception() -> None:
+    url = "missing.covjson"
+    result = resolve_references(
+        Coverage(domain=url, ranges={}), store_fetcher({}), strategy=collect_all
+    )
+
+    (failure,) = result.failures
+    assert failure.url == url
+    assert failure.kind is FailureKind.TRANSIENT
+    assert failure.message == "KeyError: 'missing.covjson'"
+
+
+def test_collect_all_names_empty_timeout_exception() -> None:
+    async def fetch(_url: str) -> bytes:
+        raise TimeoutError
+
+    result = asyncio.run(
+        resolve_references_async(
+            Coverage(domain="slow.covjson", ranges={}), fetch, strategy=collect_all
+        )
+    )
+
+    (failure,) = result.failures
+    assert failure.url == "slow.covjson"
+    assert failure.kind is FailureKind.TRANSIENT
+    assert failure.message == "TimeoutError"

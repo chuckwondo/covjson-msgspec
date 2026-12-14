@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import itertools
 import math
+import traceback
 from collections.abc import (
     Callable,
     Collection,
@@ -1785,8 +1786,13 @@ def _tile_failure(
     >>> from covjson_msgspec import FailureKind
     >>> failure = _tile_failure(("u", (0,)), ValueError("boom"), FailureKind.TRANSIENT)
     >>> failure.url, failure.offsets, failure.message
-    ('u', (0,), 'boom')
+    ('u', (0,), 'ValueError: boom')
     """
     url, offsets = item
 
-    return TileFailure(url=url, offsets=tuple(offsets), kind=kind, message=str(exc))
+    return TileFailure(
+        url=url,
+        offsets=tuple(offsets),
+        kind=kind,
+        message="".join(traceback.format_exception_only(exc)).rstrip("\n"),
+    )

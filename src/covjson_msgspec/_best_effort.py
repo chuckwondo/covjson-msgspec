@@ -67,8 +67,9 @@ class FetchFailure(msgspec.Struct, frozen=True, kw_only=True):
     strategies and `FetchError` work in terms of this base, so they stay
     independent of what was being fetched.
 
-    ``message`` is the human-readable text of the underlying error. A strategy
-    switches on ``kind``, not on the message.
+    Tile and reference failures include the underlying exception type in
+    ``message``, even when the exception has no detail text. A strategy switches
+    on ``kind``, not on the message.
 
     Attributes
     ----------

@@ -34,6 +34,7 @@ what `resolve_references` returns).
 
 from __future__ import annotations
 
+import traceback
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Final, Generic, NamedTuple, TypeVar, assert_never, cast
 
@@ -608,7 +609,7 @@ def _reference_failure(
     >>> site = _RefSite(coverage_index=1, key=None, url="d")
     >>> failure = _reference_failure(site, ValueError("boom"), FailureKind.TRANSIENT)
     >>> failure.slot, failure.coverage_index, failure.message
-    ('domain', 1, 'boom')
+    ('domain', 1, 'ValueError: boom')
     """
     slot = "domain" if site.key is None else site.key
 
@@ -617,5 +618,5 @@ def _reference_failure(
         slot=slot,
         coverage_index=site.coverage_index,
         kind=kind,
-        message=str(exc),
+        message="".join(traceback.format_exception_only(exc)).rstrip("\n"),
     )
