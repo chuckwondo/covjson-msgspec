@@ -5,9 +5,9 @@ A CoverageJSON *parameter* describes one variable found in a coverage's ranges.
 It comes in two mutually exclusive shapes:
 
 * **continuous**: may carry a `Unit` (omitted for a dimensionless quantity). Or
-* **categorical**: its `ObservedProperty` lists `Category` values and a
-  ``category_encoding`` maps each category id to the integer code(s) used in the
-  range. A categorical parameter MUST NOT carry a unit.
+* **categorical**: its `ObservedProperty` lists `Category` values, and an
+  optional ``category_encoding`` maps each category id to the integer code(s)
+  used in the range. A categorical parameter MUST NOT carry a unit.
 
 Use the builders `Parameter.continuous` and `Parameter.categorical`, which each
 expose only the fields valid for that shape. The continuous/categorical rule is
@@ -172,7 +172,7 @@ class Parameter(CovJSONStruct, frozen=True, tag="Parameter"):
     ... )
     >>> Parameter.categorical(land_cover, {"1": 1}).category_encoding
     {'1': 1}
-    >>> Parameter.continuous(land_cover, Unit(symbol="K"))
+    >>> Parameter(observed_property=land_cover, unit=Unit(symbol="K"))
     Traceback (most recent call last):
         ...
     ValueError: a categorical Parameter must not carry a `unit`
@@ -265,9 +265,10 @@ class Parameter(CovJSONStruct, frozen=True, tag="Parameter"):
         ... ).unit is None
         True
         """
-        # __post_init__ rejects categories only when a unit is present. Without
-        # this check, omitting the unit would build a categorical parameter.
-        if unit is None and observed_property.categories is not None:
+        # Reject categories whether or not a unit is given, so both calls raise
+        # the builder's message and omitting a unit cannot build a categorical
+        # parameter.
+        if observed_property.categories is not None:
             msg = (
                 "Parameter.continuous() cannot take an ObservedProperty "
                 "with `categories`"

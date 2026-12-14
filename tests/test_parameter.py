@@ -151,12 +151,11 @@ def test_categorical_builder_rejects_a_property_without_categories() -> None:
         Parameter.categorical(ObservedProperty(label={"en": "Ratio"}))
 
 
-def test_continuous_builder_rejects_categories_without_a_unit() -> None:
-    # The unit/categories exclusion in __post_init__ only runs when a unit is
-    # set. Omitting the unit must not let a categorical property through.
+@pytest.mark.parametrize("unit", [None, Unit(symbol="K")])
+def test_continuous_builder_rejects_categories(unit: Unit | None) -> None:
     land = ObservedProperty(
         label={"en": "Land"},
         categories=(Category(id="1", label={"en": "Water"}),),
     )
-    with pytest.raises(ValueError, match="categories"):
-        Parameter.continuous(land)
+    with pytest.raises(ValueError, match=r"Parameter\.continuous\(\) cannot take"):
+        Parameter.continuous(land, unit)
