@@ -465,7 +465,7 @@ def from_datatree(
 
     Requires the ``xarray`` extra. Each node holding data variables, including the
     root and nested descendants, becomes a member coverage via `from_xarray`,
-    in subtree traversal order.
+    in breadth-first order.
 
     The result is *flat*: each coverage carries its own parameters and
     referencing rather than hoisting the shared fields onto the collection, so a
@@ -511,7 +511,7 @@ def from_datatree(
             Data variables:
                 t        (x) float64 ...B 280.0 281.0
 
-    Each data-bearing child node becomes a member coverage, in child order. The
+    Each data-bearing node becomes a member coverage, in breadth-first order. The
     resulting collection, as CoverageJSON (the wire form, unset fields omitted):
 
     >>> import msgspec
