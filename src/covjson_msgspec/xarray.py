@@ -105,8 +105,9 @@ def to_xarray(coverage: Coverage) -> xr.Dataset:
     """Convert a `Coverage` to a CF-aware `xarray.Dataset`.
 
     Requires the ``xarray`` extra. Each parameter range becomes a data variable
-    and each domain axis a coordinate (see the module docstring for the full
-    mapping). A coverage taken from a `CoverageCollection` should be obtained via
+    and each domain axis a coordinate. See the xarray guide's
+    [round-trip limits](../guides/xarray.md#round-trip-limits) for metadata that
+    is not preserved. A coverage from a `CoverageCollection` should be obtained via
     `CoverageCollection.resolved_coverages` first, so its parameters and
     referencing are populated.
 
@@ -228,10 +229,11 @@ def from_xarray(
 ) -> Coverage:
     """Build a `Coverage` from an `xarray.Dataset`.
 
-    Requires the ``xarray`` extra. This is the inverse of `to_xarray`. A dataset
-    produced by `to_xarray` round-trips back to an equivalent coverage. The axis
-    roles (x / y / z / t) are detected from CF attributes and common coordinate
-    names, and can be pinned explicitly when detection is wrong or ambiguous.
+    Requires the ``xarray`` extra. This reconstructs a coverage from the dataset's
+    data and CF attributes; it is not a lossless inverse of `to_xarray`. See the
+    [round-trip limits](../guides/xarray.md#round-trip-limits). The axis roles
+    (x / y / z / t) are detected from CF attributes and common coordinate names,
+    and can be pinned explicitly when detection is wrong or ambiguous.
 
     Some mappings are inherently lossy or heuristic: a scalar coordinate becomes
     a single-valued axis (the original size-1 dimension is not recovered), an
