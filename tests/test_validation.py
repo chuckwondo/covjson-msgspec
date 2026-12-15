@@ -454,6 +454,37 @@ def test_categorical_code_check_is_opt_in() -> None:
     assert bad[0].at == "/ranges/lc/values/1"
 
 
+@pytest.mark.parametrize(
+    ("value", "expected_codes"),
+    [
+        (1.0, set[str]()),  # xarray stores integer codes as floats alongside nulls
+        (None, set[str]()),
+        (1.5, {"range.invalid-category-code"}),
+        (2.0, {"range.invalid-category-code"}),
+        (True, {"range.invalid-category-code", "range.value-type-mismatch"}),
+        ("1", {"range.invalid-category-code", "range.value-type-mismatch"}),
+    ],
+)
+def test_categorical_code_uses_numeric_equality(
+    value: float | str | None, expected_codes: set[str]
+) -> None:
+    land_cover = ObservedProperty(
+        label=i18n("Land cover"),
+        categories=(Category(id="1", label=i18n("Water")),),
+    )
+    cov = Coverage(
+        domain=Domain.point(
+            x=Axis.listed((1.0,)), y=Axis.listed((2.0,)), referencing=_REF
+        ),
+        ranges={"lc": NdArray(data_type="float", values=(value,))},
+        parameters={"lc": Parameter.categorical(land_cover, {"1": 1})},
+    )
+
+    errors = validate(cov, check_values=True).errors
+
+    assert {i.code for i in errors} == expected_codes
+
+
 def test_category_encoding_unknown_id_fires_without_a_referencing_range() -> None:
     # The key check is parameter-intrinsic (encoding keys vs the parameter's own
     # categories), so it runs in the default tier: it fires without check_values
