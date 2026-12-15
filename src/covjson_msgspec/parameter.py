@@ -5,9 +5,9 @@ A CoverageJSON *parameter* describes one variable found in a coverage's ranges.
 It comes in two mutually exclusive shapes:
 
 * **continuous**: may carry a `Unit` (omitted for a dimensionless quantity). Or
-* **categorical**: its `ObservedProperty` lists `Category` values and a
-  ``category_encoding`` maps each category id to the integer code(s) used in the
-  range. A categorical parameter MUST NOT carry a unit.
+* **categorical**: its `ObservedProperty` lists `Category` values, and an
+  optional ``category_encoding`` maps each category id to the integer code(s)
+  used in the range. A categorical parameter MUST NOT carry a unit.
 
 Use the builders `Parameter.continuous` and `Parameter.categorical`, which each
 expose only the fields valid for that shape. The continuous/categorical rule is
@@ -163,7 +163,7 @@ class Parameter(CovJSONStruct, frozen=True, tag="Parameter"):
     >>> temp.unit.symbol
     'K'
 
-    A categorical parameter lists categories and encodes them, and must not
+    A categorical parameter lists categories, may encode them, and must not
     carry a unit (enforced even through the raw constructor):
 
     >>> land_cover = ObservedProperty(
@@ -172,7 +172,7 @@ class Parameter(CovJSONStruct, frozen=True, tag="Parameter"):
     ... )
     >>> Parameter.categorical(land_cover, {"1": 1}).category_encoding
     {'1': 1}
-    >>> Parameter.continuous(land_cover, Unit(symbol="K"))
+    >>> Parameter(observed_property=land_cover, unit=Unit(symbol="K"))
     Traceback (most recent call last):
         ...
     ValueError: a categorical Parameter must not carry a `unit`
@@ -220,20 +220,20 @@ class Parameter(CovJSONStruct, frozen=True, tag="Parameter"):
     def continuous(
         cls,
         observed_property: ObservedProperty,
-        unit: Unit,
+        unit: Unit | None = None,
         *,
         id: str | None = None,
         label: I18n | None = None,
         description: I18n | None = None,
     ) -> Self:
-        """Build a continuous (unit-bearing) parameter.
+        """Build a continuous parameter.
 
         Parameters
         ----------
         observed_property
             The observed property. Must not declare ``categories``.
         unit
-            The unit of measurement for the parameter's values.
+            The unit of measurement. Omit it for a dimensionless quantity.
         id
             Identifier, typically a URI.
         label
@@ -249,8 +249,7 @@ class Parameter(CovJSONStruct, frozen=True, tag="Parameter"):
         Raises
         ------
         ValueError
-            If ``observed_property`` declares ``categories`` (a categorical
-            property cannot be paired with a unit).
+            If ``observed_property`` declares ``categories``.
 
         Examples
         --------
@@ -261,7 +260,21 @@ class Parameter(CovJSONStruct, frozen=True, tag="Parameter"):
         'K'
         >>> param.observed_property.label
         {'en': 'Air temperature'}
+        >>> Parameter.continuous(
+        ...     ObservedProperty(label={"en": "Ratio"})
+        ... ).unit is None
+        True
         """
+        # Reject categories whether or not a unit is given, so both calls raise
+        # the builder's message and omitting a unit cannot build a categorical
+        # parameter.
+        if observed_property.categories is not None:
+            msg = (
+                "Parameter.continuous() cannot take an ObservedProperty "
+                "with `categories`"
+            )
+            raise ValueError(msg)
+
         return cls(
             observed_property=observed_property,
             unit=unit,
@@ -274,13 +287,13 @@ class Parameter(CovJSONStruct, frozen=True, tag="Parameter"):
     def categorical(
         cls,
         observed_property: ObservedProperty,
-        category_encoding: CategoryEncoding,
+        category_encoding: CategoryEncoding | None = None,
         *,
         id: str | None = None,
         label: I18n | None = None,
         description: I18n | None = None,
     ) -> Self:
-        """Build a categorical parameter (no unit: categories are encoded).
+        """Build a categorical parameter (no unit).
 
         Parameters
         ----------
@@ -288,6 +301,7 @@ class Parameter(CovJSONStruct, frozen=True, tag="Parameter"):
             The observed property. Must declare ``categories``.
         category_encoding
             Maps each category id to the integer code(s) used in the range.
+            Omit it when the parameter has no encoding.
         id
             Identifier, typically a URI.
         label
@@ -319,7 +333,21 @@ class Parameter(CovJSONStruct, frozen=True, tag="Parameter"):
         {'1': 1, '2': 2}
         >>> param.unit is None
         True
+        >>> Parameter.categorical(land_cover).category_encoding is None
+        True
+        >>> Parameter.categorical(ObservedProperty(label={"en": "Ratio"}))
+        Traceback (most recent call last):
+            ...
+        ValueError: Parameter.categorical() requires an ObservedProperty ...
         """
+        # __post_init__ checks categories only when an encoding is present.
+        # Omitting the encoding would otherwise build a continuous parameter.
+        if observed_property.categories is None:
+            msg = (
+                "Parameter.categorical() requires an ObservedProperty with `categories`"
+            )
+            raise ValueError(msg)
+
         return cls(
             observed_property=observed_property,
             category_encoding=category_encoding,

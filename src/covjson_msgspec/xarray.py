@@ -463,10 +463,9 @@ def from_datatree(
 ) -> CoverageCollection:
     """Build a `CoverageCollection` from an `xarray.DataTree`.
 
-    Requires the ``xarray`` extra. This is the inverse of `to_datatree`: each
-    child node holding data variables becomes a member coverage via
-    `from_xarray`, in child order. A single-node tree whose root itself holds
-    data is treated as a one-member collection.
+    Requires the ``xarray`` extra. Each node holding data variables, including the
+    root and nested descendants, becomes a member coverage via `from_xarray`,
+    in breadth-first order.
 
     The result is *flat*: each coverage carries its own parameters and
     referencing rather than hoisting the shared fields onto the collection, so a
@@ -512,7 +511,7 @@ def from_datatree(
             Data variables:
                 t        (x) float64 ...B 280.0 281.0
 
-    Each data-bearing child node becomes a member coverage, in child order. The
+    Each data-bearing node becomes a member coverage, in breadth-first order. The
     resulting collection, as CoverageJSON (the wire form, unset fields omitted):
 
     >>> import msgspec
@@ -569,13 +568,9 @@ def from_datatree(
 
     coverages = [
         convert(dataset)
-        for node in tree.children.values()
+        for node in tree.subtree
         if (dataset := node.to_dataset()).data_vars
     ]
-
-    # A degenerate single-node tree carries its data on the root, not a child.
-    if not coverages and (root := tree.to_dataset()).data_vars:
-        coverages.append(convert(root))
 
     return CoverageCollection(coverages=tuple(coverages))
 
