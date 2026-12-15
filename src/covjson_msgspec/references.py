@@ -46,6 +46,7 @@ from covjson_msgspec._best_effort import (
     collect,
     collect_async,
     fail_fast,
+    failure_message,
 )
 from covjson_msgspec._fetch import (
     AsyncFetch,
@@ -608,7 +609,7 @@ def _reference_failure(
     >>> site = _RefSite(coverage_index=1, key=None, url="d")
     >>> failure = _reference_failure(site, ValueError("boom"), FailureKind.TRANSIENT)
     >>> failure.slot, failure.coverage_index, failure.message
-    ('domain', 1, 'boom')
+    ('domain', 1, 'ValueError: boom')
     """
     slot = "domain" if site.key is None else site.key
 
@@ -617,5 +618,5 @@ def _reference_failure(
         slot=slot,
         coverage_index=site.coverage_index,
         kind=kind,
-        message=str(exc),
+        message=failure_message(exc),
     )

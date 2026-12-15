@@ -362,6 +362,7 @@ def test_assemble_collect_all_returns_partial_array_with_holes() -> None:
     assert [failure.url for failure in result.failures] == ["1.covjson"]
     assert result.failures[0].kind is FailureKind.TRANSIENT
     assert result.failures[0].offsets == (1,)
+    assert result.failures[0].message == "KeyError: '1.covjson'"
 
 
 def test_assemble_collect_all_clean_has_no_failures() -> None:

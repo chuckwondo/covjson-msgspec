@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import traceback
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from enum import StrEnum
 from typing import Generic, TypeAlias, TypeVar
@@ -67,8 +68,7 @@ class FetchFailure(msgspec.Struct, frozen=True, kw_only=True):
     strategies and `FetchError` work in terms of this base, so they stay
     independent of what was being fetched.
 
-    ``message`` is the human-readable text of the underlying error. A strategy
-    switches on ``kind``, not on the message.
+    A strategy switches on ``kind``, not on the message.
 
     Attributes
     ----------
@@ -77,7 +77,7 @@ class FetchFailure(msgspec.Struct, frozen=True, kw_only=True):
     kind
         Whether the failure is transient or unrecoverable (`FailureKind`).
     message
-        The underlying error's message.
+        The underlying exception's type, then its text, if it has any.
 
     Examples
     --------
@@ -94,6 +94,32 @@ class FetchFailure(msgspec.Struct, frozen=True, kw_only=True):
 
     def __str__(self) -> str:
         return f"{self.kind} fetching {self.url}: {self.message}"
+
+
+def failure_message(exc: BaseException) -> str:
+    """Render a fetch failure's exception type and optional detail text.
+
+    An exception's text can be empty or merely repeat the URL. Include its type
+    so callers can distinguish the cause without parsing a URL or a traceback.
+
+    Parameters
+    ----------
+    exc
+        The exception a fetch or decode raised.
+
+    Returns
+    -------
+    str
+        The exception type, followed by a colon and its text when present.
+
+    Examples
+    --------
+    >>> failure_message(KeyError("tiles/0.covjson"))
+    "KeyError: 'tiles/0.covjson'"
+    >>> failure_message(TimeoutError())
+    'TimeoutError'
+    """
+    return "".join(traceback.format_exception_only(exc)).rstrip("\n")
 
 
 class Verdict(StrEnum):

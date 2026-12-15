@@ -48,6 +48,7 @@ from covjson_msgspec._best_effort import (
     collect,
     collect_async,
     fail_fast,
+    failure_message,
 )
 from covjson_msgspec._duration import to_iso_durations
 from covjson_msgspec._fetch import (
@@ -1785,8 +1786,13 @@ def _tile_failure(
     >>> from covjson_msgspec import FailureKind
     >>> failure = _tile_failure(("u", (0,)), ValueError("boom"), FailureKind.TRANSIENT)
     >>> failure.url, failure.offsets, failure.message
-    ('u', (0,), 'boom')
+    ('u', (0,), 'ValueError: boom')
     """
     url, offsets = item
 
-    return TileFailure(url=url, offsets=tuple(offsets), kind=kind, message=str(exc))
+    return TileFailure(
+        url=url,
+        offsets=tuple(offsets),
+        kind=kind,
+        message=failure_message(exc),
+    )
