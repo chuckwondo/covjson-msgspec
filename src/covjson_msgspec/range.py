@@ -27,7 +27,6 @@ from __future__ import annotations
 
 import itertools
 import math
-import traceback
 from collections.abc import (
     Callable,
     Collection,
@@ -49,6 +48,7 @@ from covjson_msgspec._best_effort import (
     collect,
     collect_async,
     fail_fast,
+    failure_message,
 )
 from covjson_msgspec._duration import to_iso_durations
 from covjson_msgspec._fetch import (
@@ -1794,5 +1794,5 @@ def _tile_failure(
         url=url,
         offsets=tuple(offsets),
         kind=kind,
-        message="".join(traceback.format_exception_only(exc)).rstrip("\n"),
+        message=failure_message(exc),
     )

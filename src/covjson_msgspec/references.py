@@ -34,7 +34,6 @@ what `resolve_references` returns).
 
 from __future__ import annotations
 
-import traceback
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Final, Generic, NamedTuple, TypeVar, assert_never, cast
 
@@ -47,6 +46,7 @@ from covjson_msgspec._best_effort import (
     collect,
     collect_async,
     fail_fast,
+    failure_message,
 )
 from covjson_msgspec._fetch import (
     AsyncFetch,
@@ -618,5 +618,5 @@ def _reference_failure(
         slot=slot,
         coverage_index=site.coverage_index,
         kind=kind,
-        message="".join(traceback.format_exception_only(exc)).rstrip("\n"),
+        message=failure_message(exc),
     )
