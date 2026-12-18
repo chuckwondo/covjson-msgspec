@@ -3681,8 +3681,8 @@ def _check_categorical_codes(
     ``categories``) and carries a ``category_encoding``. Otherwise it yields
     nothing. The values of encoding entries whose key is a defined category id
     (each a single code or a tuple of codes) are flattened into the set of valid
-    codes, and every non-null range value must be an integer in that set (else
-    ``range.invalid-category-code``). This is one of the value-scanning checks
+    codes. Each non-null range value must equal a code numerically, so ``1.0``
+    matches ``1`` but ``True`` does not. This is one of the value-scanning checks
     gated behind ``check_values=True``.
 
     Parameters
@@ -3738,7 +3738,7 @@ def _check_categorical_codes(
     yield from (
         RangeInvalidCategoryCode(value=value, at=_ptr(path, "values", i))
         for i, value in enumerate(arr.values)
-        if value is not None and (not isinstance(value, int) or value not in valid)
+        if value is not None and (isinstance(value, bool) or value not in valid)
     )
 
 
