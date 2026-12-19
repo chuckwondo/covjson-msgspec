@@ -135,7 +135,9 @@ ends in `Error`, following [PEP 8].
   an empty `sel` label slice raised `KeyError` and an empty `isel` slice raised
   `IndexError`. numpy's `AxisError(ValueError, IndexError)` is the precedent.
 - **`NotSupportedError` is general**, so when #16 adds composite subsetting it
-  retires a code and deletes no exported class.
+  deletes no exported class. If #16 supports every composite subset,
+  `COMPOSITE_SUBSET` stays in the enum although nothing raises it, because
+  removing a member is the breaking change.
 - **`CovJSONError` defines `__str__`**, because `str(KeyError("msg"))` wraps the
   message in quotes. The base's method comes ahead of `KeyError`'s in each
   subclass's method resolution order.
@@ -231,9 +233,19 @@ from storage, and keeping both gives one decision two forms.
   implementation, because none of their decisions changes.
 - The hierarchy is a one-way door at 0.1.0. Revisit if a caller needs a merged
   kind's detail as data (split it into a subclass, which is additive).
+- A release may add a member to a `.code` enum, as a release may add a finding
+  kind under [ADR-0006]. A caller whose `match` over the codes ends in
+  `assert_never` then fails type checking, and that failure is the signal
+  ADR-0006 wanted, because its Context objects that "nothing failed when a new
+  kind was added". At runtime, that `assert_never` raises `AssertionError` when
+  the new code arrives. A caller that must accept new codes ends its `match`
+  with `case _:` instead. Removing or renaming a member is the breaking change,
+  so the one-way door at 0.1.0 covers the classes and the codes that exist
+  then, not the set of codes.
 
 [#253]: ../../issues/253
 [ADR-0002]: 0002-opt-in-tiered-validation.md
+[ADR-0006]: 0006-validation-findings-sum-type.md
 [ADR-0008]: 0008-temporal-conversion-result-projection.md
 [Design tenets]: ../design/tenets.md
 [PEP 3151]: https://peps.python.org/pep-3151/
