@@ -40,8 +40,9 @@ from __future__ import annotations
 # pyright: reportUnknownMemberType=false, reportUnknownArgumentType=false, reportUnknownVariableType=false, reportMissingTypeStubs=false
 import math
 import re
-from collections.abc import Iterator, Mapping, MutableMapping, Sequence, Set
-from datetime import UTC, datetime
+from collections.abc import Callable, Iterator, Mapping, MutableMapping, Sequence, Set
+from datetime import UTC, datetime, time
+from functools import partial
 from itertools import chain, pairwise
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, NoReturn
 
@@ -880,8 +881,8 @@ def _parse_times(column: Sequence[Any], calendar: str) -> npt.NDArray[Any]:
     """Parse ISO time strings into a numpy time array, picking datetime64 or cftime.
 
     A standard-calendar column is parsed to ``datetime64[ns]`` when it fits
-    numpy's nanosecond range. A non-standard calendar (or dates outside that
-    range) falls back to an object array of cftime datetimes (`_to_cftime`). A
+    numpy's nanosecond range, or to ``datetime64[us]`` otherwise. A non-standard
+    calendar uses an object array of calendar-specific cftime datetimes. A
     trailing ``"Z"`` is stripped first (numpy treats naive times as UTC) and
     ``None`` entries are preserved. On a standard calendar a ``±hh:mm`` offset is
     applied and the value flattened to naive-UTC. The cftime path drops it instead
@@ -938,8 +939,19 @@ def _parse_times(column: Sequence[Any], calendar: str) -> npt.NDArray[Any]:
 
         return wide.astype("datetime64[ns]") if _fits_ns_window(wide) else wide
 
+    import cftime
+
+    # xarray parses string labels using the class of the coordinate values.
+    date_type = {
+        "360_day": cftime.Datetime360Day,
+        "365_day": cftime.DatetimeNoLeap,
+        "366_day": cftime.DatetimeAllLeap,
+        "all_leap": cftime.DatetimeAllLeap,
+        "julian": cftime.DatetimeJulian,
+        "noleap": cftime.DatetimeNoLeap,
+    }.get(normalized, partial(cftime.datetime, calendar=normalized))
     parsed = [
-        None if value is None else _to_cftime(value, normalized) for value in cleaned
+        None if value is None else _to_cftime(value, date_type) for value in cleaned
     ]
 
     return np.array(parsed)
@@ -1033,11 +1045,16 @@ def _fits_ns_window(times: npt.NDArray[Any]) -> bool:
     return bool(np.all((lo <= finite) & (finite <= hi)))
 
 
-def _to_cftime(iso: str, calendar: str) -> Any:
+_CFTIME_DATE = re.compile(
+    r"([0-9]{4})(?:-([0-9]{2})(?:-([0-9]{2})(?:.([0-9].*))?)?)?", re.DOTALL
+)
+
+
+def _to_cftime(iso: str, date_type: Callable[..., Any]) -> Any:
     """Convert one ISO 8601 string to a cftime datetime in the given calendar.
 
-    Used by `_parse_times` for non-standard calendars (e.g. ``"360_day"``,
-    ``"noleap"``) that numpy's ``datetime64`` cannot represent.
+    Parse calendar dates field by field so cftime validates them.
+    A missing month or day defaults to the first month or day.
 
     A ``±hh:mm`` offset is dropped, keeping the wall-clock fields. cftime could
     do the arithmetic, but a non-standard calendar has no civil UTC for an offset
@@ -1051,8 +1068,8 @@ def _to_cftime(iso: str, calendar: str) -> Any:
     ----------
     iso
         An ISO 8601 datetime string (already stripped of any trailing ``"Z"``).
-    calendar
-        The cftime calendar name.
+    date_type
+        The cftime constructor for the calendar.
 
     Returns
     -------
@@ -1061,23 +1078,26 @@ def _to_cftime(iso: str, calendar: str) -> Any:
 
     Examples
     --------
-    >>> moment = _to_cftime("2020-01-15T00:00:00", "360_day")
-    >>> (moment.day, moment.calendar)
-    (15, '360_day')
+    >>> import cftime
+    >>> moment = _to_cftime("2000-02-30T12:30:00.25+05:00", cftime.Datetime360Day)
+    >>> (moment.day, moment.hour, moment.microsecond)
+    (30, 12, 250000)
     """
-    import cftime
+    fields = _CFTIME_DATE.fullmatch(iso)
 
-    moment = datetime.fromisoformat(iso)
+    if fields is None:
+        # Keep support for other forms accepted by datetime, such as week dates.
+        moment = datetime.fromisoformat(iso)
+        year, month, day = moment.year, moment.month, moment.day
+        clock = moment.time()
+    else:
+        year = int(fields[1])
+        month = int(fields[2] or "1")
+        day = int(fields[3] or "1")
+        clock = time.fromisoformat(fields[4]) if fields[4] else time()
 
-    return cftime.datetime(
-        moment.year,
-        moment.month,
-        moment.day,
-        moment.hour,
-        moment.minute,
-        moment.second,
-        moment.microsecond,
-        calendar=calendar,
+    return date_type(
+        year, month, day, clock.hour, clock.minute, clock.second, clock.microsecond
     )
 
 
