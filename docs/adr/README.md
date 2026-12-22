@@ -145,6 +145,10 @@ CLAUDE.md.
   failure as a value only where checking or classifying is the job or where the
   caller chose to tolerate it. One exception class per way of handling, with
   `.code` telling apart the kinds it merges
+- [ADR-0025](0025-core-only-first-release.md): 0.1.0 ships only the core that
+  titiler-covjson needs to replace covjson-pydantic. `main` keeps the bridges
+  and the other moved parts, a script deletes them on `release/0.1`, where 0.1.0
+  is tagged, and 0.2.0 is released from `main`
 
 Some decisions are recorded in ADRs that land with their implementation rather
 than here. See the issue tracker for the in-flight set.
