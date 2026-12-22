@@ -149,3 +149,4 @@ nav:
           - "ADR-0022: Pinned specification revision": adr/0022-pinned-specification-revision.md
           - "ADR-0023: Axis form conflict tier": adr/0023-axis-form-conflict-tier.md
           - "ADR-0024: Raise or report": adr/0024-raise-or-report.md
+          - "ADR-0025: Core-only first release": adr/0025-core-only-first-release.md
