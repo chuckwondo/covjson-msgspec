@@ -359,8 +359,8 @@ async def collect_async(
     The awaitable counterpart of `collect`. It launches all fetches at once (via
     `asyncio.gather`) for concurrency, so unlike the synchronous `collect` it is
     eager: every item is fetched before the strategy is folded over the results.
-    A child task's `asyncio.CancelledError` is re-raised, never turned into a
-    failure, so cancellation is not swallowed.
+    A child task's `asyncio.CancelledError` is re-raised before folding, even
+    if an earlier fetch failed and would normally halt the strategy.
 
     Parameters
     ----------
@@ -406,6 +406,11 @@ async def collect_async(
     results = await asyncio.gather(
         *(fetch_one(item) for item in materialized), return_exceptions=True
     )
+    # Folding can halt early, so inspect the whole completed batch first.
+    for result in results:
+        if isinstance(result, asyncio.CancelledError):
+            raise result
+
     outcomes = (
         _to_outcome(result, functools.partial(make_failure, item))
         for item, result in zip(materialized, results, strict=True)
