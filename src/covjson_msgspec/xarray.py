@@ -42,7 +42,7 @@ import math
 import re
 from collections.abc import Iterator, Mapping, MutableMapping, Sequence, Set
 from datetime import UTC, datetime
-from itertools import chain, pairwise
+from itertools import chain
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, NoReturn
 
 from msgspec import UNSET
@@ -235,7 +235,7 @@ def from_xarray(
 
     Some mappings are inherently lossy or heuristic: a scalar coordinate becomes
     a single-valued axis (the original size-1 dimension is not recovered), an
-    evenly spaced numeric axis is compacted to ``start`` / ``stop`` / ``num``
+    exactly reconstructable floating axis is compacted to ``start`` / ``stop`` / ``num``
     when ``compact_regular`` is set, the domain type is inferred when not given,
     CF bounds variables (a coordinate's ``bounds`` attribute, or a ``*_bnds`` /
     ``*_bounds`` suffix) are dropped and their vertex dimension is not an axis,
@@ -254,7 +254,7 @@ def from_xarray(
     x, y, z, t
         Names of the coordinates playing each role, overriding detection.
     compact_regular
-        Compact an evenly spaced numeric axis to the regular ``start`` /
+        Compact an exactly reconstructable floating axis to the regular ``start`` /
         ``stop`` / ``num`` form. Set ``False`` to always keep explicit values.
 
     Returns
@@ -483,7 +483,7 @@ def from_datatree(
         Names of the coordinates playing each role, overriding detection for
         every node.
     compact_regular
-        Compact evenly spaced numeric axes to the regular form.
+        Compact floating axes only if every label is reconstructed exactly.
 
     Returns
     -------
@@ -1692,8 +1692,7 @@ def _role_axis(
     name
         The name of the coordinate filling ``role``.
     compact_regular
-        Whether to emit an evenly-spaced axis in the compact regular form
-        (`_axis_from_coord`).
+        Whether to try regular encoding for float axes (`_axis_from_coord`).
 
     Returns
     -------
@@ -1768,8 +1767,7 @@ def _role_axes(
         The roles already consumed by a composite axis (`_composite_axis`), skipped
         here.
     compact_regular
-        Whether to emit evenly-spaced axes in the compact regular form
-        (`_axis_from_coord`).
+        Whether to try regular encoding for float axes (`_axis_from_coord`).
 
     Yields
     ------
@@ -1817,8 +1815,7 @@ def _leftover_axis(dataset: xr.Dataset, key: str, compact_regular: bool) -> Axis
     key
         The dimension name (also the axis key).
     compact_regular
-        Whether to emit an evenly-spaced coordinate axis in the compact regular
-        form (`_axis_from_coord`).
+        Whether to try regular encoding for float axes (`_axis_from_coord`).
 
     Returns
     -------
@@ -1865,8 +1862,7 @@ def _leftover_axes(
         The dimensions already mapped to an axis by `_composite_axis` /
         `_role_axes`, skipped here.
     compact_regular
-        Whether to emit evenly-spaced axes in the compact regular form
-        (`_axis_from_coord`).
+        Whether to try regular encoding for float axes (`_axis_from_coord`).
 
     Yields
     ------
@@ -1922,8 +1918,7 @@ def _build_axes(
     composite_dim, composite_roles
         The shared dimension and roles from `_detect_composite`.
     compact_regular
-        Whether to emit evenly-spaced axes in the compact regular form
-        (`_axis_from_coord`).
+        Whether to try regular encoding for float axes (`_axis_from_coord`).
 
     Returns
     -------
@@ -2001,18 +1996,16 @@ def _build_axes(
 def _axis_from_coord(coord: xr.DataArray, compact_regular: bool) -> Axis:
     """Build a primitive [`Axis`][covjson_msgspec.Axis] from a 1-D coordinate.
 
-    A numeric coordinate becomes a compact regular axis (start / stop / num)
-    when ``compact_regular`` is set and the values are evenly spaced
-    (`_is_regular`), otherwise a listed axis. A time or duration coordinate is
-    always listed: `_coord_values` has already rendered it as strings, and the
-    regular form is numeric, so `_is_regular` rejects them.
+    Use a compact regular axis (start / stop / num) only if its floating-point
+    labels can be reconstructed exactly. Keep integer and time labels listed
+    rather than converting them to floats.
 
     Parameters
     ----------
     coord
         The 1-D coordinate array.
     compact_regular
-        Whether to prefer the regular form for evenly-spaced values.
+        Whether to try the regular form for floating-point values.
 
     Returns
     -------
@@ -2021,60 +2014,36 @@ def _axis_from_coord(coord: xr.DataArray, compact_regular: bool) -> Axis:
     """
     values = _coord_values(coord)
 
-    if compact_regular and _is_regular(values):
-        return Axis.regular(float(values[0]), float(values[-1]), len(values))
+    if compact_regular:
+        axis = _compact_float_axis(values)
+        if axis is not None:
+            return axis
 
     return Axis.listed(tuple(values))
 
 
-def _is_regular(values: Sequence[Any]) -> bool:
-    """Whether numeric ``values`` are evenly spaced (a constant non-zero step).
+def _compact_float_axis(values: Sequence[Any]) -> Axis | None:
+    """Return a regular axis only when it preserves every original float."""
+    if len(values) < 2 or not all(
+        isinstance(value, float) and math.isfinite(value) for value in values
+    ):
+        return None
+    if values[0] == values[-1]:
+        return None
 
-    Decides if a coordinate can use the compact regular axis form. Needs at least
-    two numeric values with a non-zero first step, and every consecutive
-    difference must match that step within a small tolerance. Non-numeric values
-    are not regular.
-
-    Parameters
-    ----------
-    values
-        The candidate coordinate values.
-
-    Returns
-    -------
-    bool
-        Whether the values form a regular sequence.
-
-    Examples
-    --------
-    >>> _is_regular([0.0, 2.5, 5.0, 7.5])
-    True
-    >>> _is_regular([0.0, 1.0, 4.0])
-    False
-    >>> _is_regular([1.0])
-    False
-    >>> _is_regular(["a", "b"])
-    False
-    >>> _is_regular([3.0, 3.0, 5.0])
-    False
-    """
-    if len(values) < 2:
-        return False
-
-    try:
-        numbers = [float(value) for value in values]
-    except (TypeError, ValueError):
-        return False
-
-    step = numbers[1] - numbers[0]
-
-    if step == 0:
-        return False
-
-    return all(
-        math.isclose(b - a, step, rel_tol=1e-9, abs_tol=1e-12)
-        for a, b in pairwise(numbers)
-    )
+    candidate = Axis.regular(values[0], values[-1], len(values))
+    # Float equality alone does not distinguish +0.0 from -0.0.
+    if all(
+        isinstance(actual, float)
+        and actual == expected
+        and (
+            expected != 0.0
+            or math.copysign(1.0, actual) == math.copysign(1.0, expected)
+        )
+        for actual, expected in zip(candidate.coordinate_values, values, strict=True)
+    ):
+        return candidate
+    return None
 
 
 def _coord_values(coord: xr.DataArray) -> Sequence[Any]:
