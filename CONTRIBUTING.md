@@ -60,6 +60,8 @@ Core model (`src/covjson_msgspec/`):
   both `validate()` and the bridges.
 - `_fetch.py`: the injected-fetcher seam (`Fetch` / `AsyncFetch`). The core never
   performs I/O.
+- `assembly.py`: fetches a `TiledNdArray`'s tiles through that seam and stitches
+  them into one `NdArray`.
 - `media_type.py` (HTTP helpers), `subset.py` (`isel` / `sel`), `_bridging.py`
   and `_repr.py` (shared helpers).
 

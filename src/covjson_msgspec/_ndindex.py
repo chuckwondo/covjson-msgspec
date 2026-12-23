@@ -1,7 +1,7 @@
 """Row-major (C-order) flat-index arithmetic.
 
 `NdArray` stores its values as a single flat, row-major tuple, so both tile
-assembly (`covjson_msgspec.range`) and subsetting (`covjson_msgspec._subset`)
+assembly (`covjson_msgspec.assembly`) and subsetting (`covjson_msgspec.subset`)
 need to translate between that flat sequence and multi-dimensional positions.
 These two helpers are that translation. They are pure Python (no numpy) so the
 core operations that depend on them stay free of optional dependencies.

@@ -21,6 +21,7 @@ from covjson_msgspec._best_effort import (
     stop_after,
 )
 from covjson_msgspec._fetch import AsyncFetch, Fetch
+from covjson_msgspec.assembly import AssembleReport, TileFailure
 from covjson_msgspec.axis import Axis
 from covjson_msgspec.coverage import (
     Coverage,
@@ -71,13 +72,7 @@ from covjson_msgspec.parameter import (
     Symbol,
     Unit,
 )
-from covjson_msgspec.range import (
-    AssembleReport,
-    NdArray,
-    TiledNdArray,
-    TileFailure,
-    TileSet,
-)
+from covjson_msgspec.range import NdArray, TiledNdArray, TileSet
 from covjson_msgspec.references import (
     ReferenceFailure,
     ResolveReport,

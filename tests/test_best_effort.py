@@ -2,7 +2,7 @@
 
 These exercise the pure strategy reducers and the failure/error values in
 isolation, with no tiles or arrays. The ``collect`` orchestration they feed is
-covered end-to-end through `TiledNdArray.assemble` in ``test_range.py`` (and by
+covered end-to-end through `TiledNdArray.assemble` in ``test_assembly.py`` (and by
 its own doctests).
 """
 

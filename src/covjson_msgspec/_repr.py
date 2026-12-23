@@ -748,7 +748,7 @@ def _tile_count_text(shape: tuple[int, ...], tile_shape: tuple[int | None, ...])
     >>> _tile_count_text((2, 5), (0, None))
     'undefined'
     """
-    from covjson_msgspec.range import tile_count
+    from covjson_msgspec.assembly import tile_count
 
     if non_positive_tile_sizes(tile_shape):
         return "undefined"
