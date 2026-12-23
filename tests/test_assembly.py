@@ -21,6 +21,7 @@ from covjson_msgspec import (
     stop_after,
 )
 from fetchers import async_store_fetcher, store_fetcher
+from samples import LAYABLE_TILINGS, UNLAYABLE_TILINGS, LayableTiling
 
 
 def _spec_tiled() -> TiledNdArray:
@@ -525,6 +526,37 @@ def test_assemble_async_does_not_swallow_cancellation() -> None:
 
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(tiled.assemble_async(fetch, strategy=collect_all))
+
+
+@pytest.mark.parametrize(
+    "arr", [arr for arr, _ in UNLAYABLE_TILINGS.values()], ids=UNLAYABLE_TILINGS
+)
+def test_assemble_refuses_an_unlayable_tiling(arr: TiledNdArray) -> None:
+    """Each is refused before any fetch, so the empty store is never read."""
+    with pytest.raises(ValueError, match="the tiling cannot be laid out"):
+        arr.assemble(store_fetcher({}))
+
+
+@pytest.mark.parametrize("tiling", LAYABLE_TILINGS.values(), ids=LAYABLE_TILINGS)
+def test_assemble_lays_out_a_layable_tiling(tiling: LayableTiling) -> None:
+    """A tiling that only resembles a refused one gives the right array."""
+    (tile_set,) = tiling.arr.tile_sets
+    # A null tileShape entry spans the whole axis (spec 6.3), so the tile
+    # document's shape is not the tile shape verbatim.
+    shape = tuple(
+        axis if tile is None else tile
+        for tile, axis in zip(tile_set.tile_shape, tiling.arr.shape, strict=True)
+    )
+    store = {
+        f"{ordinal}.covjson": _tile_bytes(
+            values, shape, axis_names=tiling.arr.axis_names
+        )
+        for ordinal, values in enumerate(tiling.tiles)
+    }
+    report = tiling.arr.assemble(store_fetcher(store))
+
+    assert report.array.values == tiling.values
+    assert report.failures == ()
 
 
 def test_assembly_types_pickle_by_their_public_module() -> None:

@@ -266,10 +266,10 @@ class NotConvertibleError(CovJSONError, ValueError):
     Examples
     --------
     >>> err = NotConvertibleError(
-    ...     "x is 2-D", code=NotConvertibleError.Code.CURVILINEAR_GRID
+    ...     "1.5 is not an int", code=NotConvertibleError.Code.UNREPRESENTABLE_VALUE
     ... )
     >>> err.code
-    <Code.CURVILINEAR_GRID: 'curvilinear-grid'>
+    <Code.UNREPRESENTABLE_VALUE: 'unrepresentable-value'>
     """
 
     class Code(enum.StrEnum):
@@ -584,8 +584,8 @@ def _rebuild(
 
     Examples
     --------
-    >>> _rebuild(ReferencedDocumentError, ("tile 0 is not an NdArray",), {})
-    ReferencedDocumentError('tile 0 is not an NdArray')
+    >>> _rebuild(CovJSONError, ("the message",), {})
+    CovJSONError('the message')
     """
     error = cls.__new__(cls, *args)
     error.__dict__.update(state)

@@ -82,7 +82,7 @@ from covjson_msgspec.referencing import (
     ResolvedReferenceSystem,
 )
 from covjson_msgspec.validation import AxisOrderChecker, require_monotonic
-from fetchers import store_fetcher
+from samples import LAYABLE_TILINGS, UNLAYABLE_TILINGS, LayableTiling
 
 # A minimal valid referencing array. Domains and coverages built for the
 # axis/range checks below carry it so they isolate the one issue under test
@@ -1732,116 +1732,20 @@ def test_tiled_ndarray_well_formed_is_clean() -> None:
     assert validate(arr).issues == ()
 
 
-# `tiled-ndarray.tile-shape-too-large` is deliberately absent: `assemble` does not
-# refuse it, it caps the last tile to the cells the axis has left, so it is a
-# validate()-only rule with no assembly counterpart to agree with.
 @pytest.mark.parametrize(
-    ("axis_names", "shape", "tile_shape", "url_template", "code"),
-    [
-        (("x", "y"), (2,), (1,), "{x}.covjson", "tiled-ndarray.shape-rank"),
-        (("x",), (2,), (0,), "{x}.covjson", "tiled-ndarray.tile-shape-not-positive"),
-        (
-            ("x",),
-            (2,),
-            (1,),
-            "{z}.covjson",
-            "tiled-ndarray.url-template-unknown-variable",
-        ),
-        # A non-positive extent on a subdivided axis lays out no tiles, so only
-        # an up-front template check reaches these two. Before the rules were
-        # shared, `assemble` accepted both while `validate` flagged them (#221).
-        (
-            ("x",),
-            (0,),
-            (1,),
-            "{z}.covjson",
-            "tiled-ndarray.url-template-unknown-variable",
-        ),
-        (
-            ("x",),
-            (-1,),
-            (1,),
-            "{z}.covjson",
-            "tiled-ndarray.url-template-unknown-variable",
-        ),
-        # Not one of the shared rules: `assemble` refuses this through the
-        # distinct-URL check, which is deliberately its own. The two are
-        # incomparable, so this row holds only because the variable-less axis
-        # carries two tiles and they collide. When it carries one they do not --
-        # see test_validate_reports_a_single_tile_axis_assemble_accepts.
-        (
-            ("t", "x"),
-            (2, 2),
-            (1, None),
-            "tile.covjson",
-            "tiled-ndarray.url-template-missing-variable",
-        ),
-    ],
-    ids=(
-        "shape-rank",
-        "tile-shape-not-positive",
-        "url-template-unknown-variable",
-        "unknown-variable-zero-extent",
-        "unknown-variable-negative-extent",
-        "url-template-missing-variable",
-    ),
+    ("arr", "code"), UNLAYABLE_TILINGS.values(), ids=UNLAYABLE_TILINGS
 )
-def test_validate_and_assemble_agree_on_a_malformed_tiling(
-    axis_names: tuple[str, ...],
-    shape: tuple[int, ...],
-    tile_shape: tuple[int | None, ...],
-    url_template: str,
-    code: str,
-) -> None:
-    # The invariant tying the two consumers of `_tiling`: a tiling
-    # `validate` reports under a shared rule is one `assemble` refuses to lay out.
-    arr = TiledNdArray(
-        data_type="float",
-        axis_names=axis_names,
-        shape=shape,
-        tile_sets=(TileSet(tile_shape=tile_shape, url_template=url_template),),
-    )
-
+def test_validate_reports_an_unlayable_tiling(arr: TiledNdArray, code: str) -> None:
+    """A clean report rules out every tiling that `assemble` would refuse here."""
     assert code in {issue.code for issue in validate(arr).issues}
 
-    # Every rule raises before any fetch, so the store is never read.
-    with pytest.raises(ValueError, match="the tiling cannot be laid out"):
-        arr.assemble(store_fetcher({}))
 
-
-def test_validate_reports_a_single_tile_axis_assemble_accepts() -> None:
-    # The direction the distinct-URL check cannot cover. ``x`` is subdivided, so
-    # spec 6.3 requires a template variable for it, but one cell at tile size 1
-    # is one tile, so its ordinal never varies and no two URLs collide. The two
-    # consumers answer different questions here and both answer correctly:
-    # `validate` judges conformance and reports the MUST, while `assemble` judges
-    # whether a tiling lays out, and this one lays out to the right array.
-    arr = TiledNdArray(
-        data_type="float",
-        axis_names=("t", "x"),
-        shape=(2, 1),
-        tile_sets=(TileSet(tile_shape=(1, 1), url_template="{t}.cov"),),
-    )
-
-    assert "tiled-ndarray.url-template-missing-variable" in {
-        issue.code for issue in validate(arr).issues
-    }
-
-    store = {
-        f"{ordinal}.cov": msgspec.json.encode(
-            NdArray(
-                data_type="float",
-                values=(value,),
-                shape=(1, 1),
-                axis_names=("t", "x"),
-            )
-        )
-        for ordinal, value in enumerate((10.0, 20.0))
-    }
-    report = arr.assemble(store_fetcher(store))
-
-    assert report.array.values == (10.0, 20.0)
-    assert report.failures == ()
+@pytest.mark.parametrize("tiling", LAYABLE_TILINGS.values(), ids=LAYABLE_TILINGS)
+def test_validate_reports_only_what_a_layable_tiling_breaks(
+    tiling: LayableTiling,
+) -> None:
+    """A repeated axis name that one variable can serve is not a finding."""
+    assert tuple(issue.code for issue in validate(tiling.arr).issues) == tiling.codes
 
 
 def test_validate_reports_two_subdivided_axes_sharing_a_name() -> None:
@@ -1863,13 +1767,6 @@ def test_validate_reports_two_subdivided_axes_sharing_a_name() -> None:
     assert isinstance(issue, TiledNdArrayDuplicateSubdividedAxis)
     assert (issue.axis, issue.axis_indices) == ("x", (0, 1))
     assert issue.at == "/tileSets/0/tileShape"
-
-    # `assemble` reads the same rule, so it rejects the tiling before any fetch
-    # rather than discovering the collapse in the URLs it expands to. Its own
-    # distinct-URL check stays, for the cause this finding cannot see: a template
-    # that omits a variable outright.
-    with pytest.raises(ValueError, match="cannot address subdivided"):
-        arr.assemble(store_fetcher({}))
 
 
 def test_validate_reports_each_offending_tile_set_separately() -> None:
@@ -1894,60 +1791,6 @@ def test_validate_reports_each_offending_tile_set_separately() -> None:
         "/tileSets/0/tileShape",
         "/tileSets/1/tileShape",
     ]
-
-
-@pytest.mark.parametrize(
-    ("shape", "tile_shape", "tile_values", "expected"),
-    [
-        # Both `x` axes are subdivided, but each into a single tile, so spec
-        # 6.3's per-axis variable value is 0 for both and one `{x}` satisfies it.
-        # This is the case that makes the rule about ordinals rather than about a
-        # repeated name.
-        ((1, 1), (1, 1), ((7.0,),), (7.0,)),
-        # Axis 1 spans whole, so it contributes no variable at all and `{x}`
-        # carries axis 0's ordinal alone: a repeated name is unsatisfiable only
-        # once two or more of its axes are subdivided.
-        ((2, 2), (1, None), ((1.0, 2.0), (3.0, 4.0)), (1.0, 2.0, 3.0, 4.0)),
-    ],
-    ids=("each-axis-one-tile", "only-one-subdivided"),
-)
-def test_validate_is_silent_on_a_conformant_repeated_axis_name(
-    shape: tuple[int, ...],
-    tile_shape: tuple[int | None, ...],
-    tile_values: tuple[tuple[float, ...], ...],
-    expected: tuple[float, ...],
-) -> None:
-    arr = TiledNdArray(
-        data_type="float",
-        axis_names=("x", "x"),
-        shape=shape,
-        tile_sets=(TileSet(tile_shape=tile_shape, url_template="{x}.covjson"),),
-    )
-
-    # Both consumers agree the document is fine, so neither narrowing is a
-    # finding `assemble` then has to disagree with.
-    assert validate(arr).issues == ()
-
-    store = {
-        f"{ordinal}.covjson": msgspec.json.encode(
-            NdArray(
-                data_type="float",
-                values=values,
-                # A null tileShape entry spans the whole axis (spec 6.3), so the
-                # tile document's shape is not the tile shape verbatim.
-                shape=tuple(
-                    axis if tile is None else tile
-                    for tile, axis in zip(tile_shape, shape, strict=True)
-                ),
-                axis_names=("x", "x"),
-            )
-        )
-        for ordinal, values in enumerate(tile_values)
-    }
-    report = arr.assemble(store_fetcher(store))
-
-    assert report.array.values == expected
-    assert report.failures == ()
 
 
 def test_tiled_ndarray_range_inside_coverage_is_validated() -> None:
