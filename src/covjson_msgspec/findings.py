@@ -406,8 +406,8 @@ class AxisCompositeArity(_Issue, frozen=True, tag="axis.composite-arity"):
 
     Spec 6.1.1 (Axis Objects): for ``"tuple"``, "the tuple size corresponds to the
     number of coordinate identifiers", so a mismatch violates a MUST and is an
-    error (per ADR-0002). Left unreported, the bridges zip each tuple against the
-    identifiers and silently drop every surplus component.
+    error (per ADR-0002). Left unreported, a consumer that pairs each tuple with
+    the identifiers silently drops every surplus component.
 
     The identifier count is the *resolved* one
     (`coordinate_identifiers`), which a composite axis
@@ -441,10 +441,9 @@ class AxisPolygonPositionArity(_Issue, frozen=True, tag="axis.polygon-position-a
     `AxisCompositeArity`: a tuple's arity is its value length (depth 1), a polygon's
     is its *position* length (depth 3).
 
-    Left unreported, the geo bridge indexes each position by coordinate name, so a
-    position shorter than the identifiers raises an ``IndexError`` and a longer one
-    silently drops the surplus components. The identifier count is the *resolved*
-    one (`coordinate_identifiers`).
+    Left unreported, a position shorter than the identifiers lacks a coordinate,
+    and a longer one has components that no identifier names. The identifier count
+    is the *resolved* one (`coordinate_identifiers`).
     """
 
     axis: str
@@ -468,10 +467,6 @@ class AxisPolygonRingTooShort(_Issue, frozen=True, tag="axis.polygon-ring-too-sh
     closed LineString with four or more positions". A ring with fewer is not a
     linear ring, so it fails to be a GeoJSON Polygon at all: an error (per
     ADR-0002), the same "fails to be the thing" shape as `AxisBoundsLength`.
-
-    The geo bridge tolerates some of these (shapely auto-closes a three-position
-    ring) but rejects a ring of two, so the rule is a spec-conformance check that
-    also heads off the ``ValueError`` shapely raises for a degenerate ring.
     """
 
     axis: str
@@ -494,9 +489,6 @@ class AxisPolygonRingNotClosed(_Issue, frozen=True, tag="axis.polygon-ring-not-c
     closed: "The first and last positions are equivalent, and they MUST contain
     identical values." A ring whose first and last positions differ violates that
     MUST and is an error (per ADR-0002).
-
-    The geo bridge silently repairs this (shapely auto-closes the ring), so nothing
-    downstream breaks: the rule is a pure spec-conformance check.
     """
 
     axis: str
@@ -646,11 +638,10 @@ class TemporalGregorianCalendarForm(
     Spec 5.2 states it with MUST: "If the Gregorian calender is used, then
     ``"calendar"`` MUST have the value ``"Gregorian"`` and cannot be a URI." So this
     is an error (per ADR-0002). A calendar counts as Gregorian when its final path
-    segment, lower-cased, is ``"gregorian"``, the reading the export bridges use to
-    recognize it. So both ``"gregorian"`` and ``".../calendars/Gregorian"`` are
-    reported. CF's ``"standard"`` and ``"proleptic_gregorian"`` are not, because
-    the check does not map another vocabulary onto the spec's name for the
-    calendar.
+    segment, lower-cased, is ``"gregorian"``. So both ``"gregorian"`` and
+    ``".../calendars/Gregorian"`` are reported. CF's ``"standard"`` and
+    ``"proleptic_gregorian"`` are not, because the check does not map another
+    vocabulary onto the spec's name for the calendar.
     """
 
     calendar: str
@@ -785,8 +776,7 @@ class TiledNdArrayUrlTemplateUnknownVariable(
     """The ``urlTemplate`` names a variable that is not a subdivided axis.
 
     The converse of `TiledNdArrayUrlTemplateMissingVariable`, which spec 6.3 does
-    not state: such a variable has no tile ordinal to expand it with, so
-    `TiledNdArray.assemble` would raise on it.
+    not state: such a variable has no tile ordinal to expand it with.
     """
 
     variable: str

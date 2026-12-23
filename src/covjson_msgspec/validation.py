@@ -171,11 +171,8 @@ _ValueSite = tuple[str, int | None]
 class ValidationReport(msgspec.Struct, frozen=True):
     """The findings from `validate`, bundled with the valid/invalid verdict.
 
-    Returned by `validate`. A frozen value carrier, like
-    [`ResolveReport`][covjson_msgspec.ResolveReport] and
-    [`AssembleReport`][covjson_msgspec.AssembleReport]. Unlike those it has no
-    recovered value to carry, so the findings are the whole payload and the
-    verdict is computed over them.
+    Returned by `validate`. A frozen value carrier: the findings are the whole
+    payload, and the verdict is computed over them.
 
     The question a caller most often asks is the one a bare list of findings
     cannot answer on its own: is the document *valid*? The library defines that

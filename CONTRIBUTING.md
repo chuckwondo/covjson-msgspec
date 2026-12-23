@@ -58,12 +58,15 @@ Core model (`src/covjson_msgspec/`):
 - `errors.py`: the `CovJSONError` hierarchy.
 - `_coordinates.py`: what the spec says about a domain's coordinates, read by
   both `validate()` and the bridges.
-- `_fetch.py`: the injected-fetcher seam (`Fetch` / `AsyncFetch`). The core never
-  performs I/O.
+
+Built on the core, which never depends on them at import time:
+
+- `_fetch.py`: the injected-fetcher seam (`Fetch` / `AsyncFetch`). The library
+  never performs I/O.
 - `assembly.py`: fetches a `TiledNdArray`'s tiles through that seam and stitches
   them into one `NdArray`.
 - `media_type.py` (HTTP helpers), `subset.py` (`isel` / `sel`), `_bridging.py`
-  and `_repr.py` (shared helpers).
+  (helpers the bridges share), and `_repr.py` (the HTML display).
 
 Bridges, each behind an extra: `numpy` (methods on `NdArray` that delegate to
 `_numpy.py`), `xarray.py`, `pandas.py`, `geo.py`. The

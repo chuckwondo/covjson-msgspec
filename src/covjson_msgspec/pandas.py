@@ -96,10 +96,11 @@ def to_pandas(
     times
         How temporal coordinates reach the frame. ``"datetime"`` (the default)
         parses a standard-calendar axis to pandas datetimes, the typed
-        projection. ``"raw"`` leaves every temporal coordinate as the string the
-        document carried, which is the only way to keep a reduced Spec 5.2 form
-        (``"2013"``, ``"2013-01"``) distinguishable from the instant it would
-        otherwise be promoted to.
+        projection. A ``±hh:mm`` offset is flattened to naive UTC, where
+        [`to_datetime`][covjson_msgspec.to_datetime] keeps it. ``"raw"``
+        leaves every temporal coordinate as the string the document carried, which
+        is the only way to keep a reduced Spec 5.2 form (``"2013"``, ``"2013-01"``)
+        distinguishable from the instant it would otherwise be promoted to.
 
     Returns
     -------

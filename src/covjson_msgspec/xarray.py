@@ -112,6 +112,9 @@ def to_xarray(coverage: Coverage) -> xr.Dataset:
     `CoverageCollection.resolved_coverages` first, so its parameters and
     referencing are populated.
 
+    A ``±hh:mm`` offset on a standard-calendar time is flattened to naive UTC.
+    [`to_datetime`][covjson_msgspec.to_datetime] keeps it.
+
     Parameters
     ----------
     coverage

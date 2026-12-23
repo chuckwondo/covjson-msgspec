@@ -2,9 +2,7 @@
 
 A range is either an `NdArray` (inline values, optionally with a ``shape`` and
 ``axis_names``) or a `TiledNdArray` (the values are split across external tiles
-referenced by URL). Given a user-supplied fetcher,
-[`assemble`][covjson_msgspec.TiledNdArray.assemble] retrieves those tiles and stitches
-them back into a single inline `NdArray`.
+referenced by URL).
 
 ``NdArray.values`` is a flat tuple of ``float | int | str | None`` (``None``
 marks missing data). The exact element type within that union depends on the
@@ -12,10 +10,6 @@ marks missing data). The exact element type within that union depends on the
 ``check_values=True`` to *report* element-vs-``dataType`` inconsistencies after
 decoding, or `NdArray.values_as` to *project* the values to a precise element
 type fail-fast (the consumer counterpart).
-
-With the ``numpy`` extra installed, `NdArray.to_numpy` and `NdArray.from_numpy`
-convert to and from NumPy arrays, mapping CoverageJSON's ``null`` to NaN (float),
-a masked entry (integer), or ``None`` (string), and back.
 
 Spec: [NdArray objects][spec-ndarray] and [TiledNdArray objects][spec-tiled].
 
@@ -128,8 +122,7 @@ class NdArray(CovJSONStruct, frozen=True, tag="NdArray"):
         who knows the ``dataType`` gets the precisely-typed tuple by passing the
         Python type: ``values_as(float)`` returns ``tuple[float | None, ...]``,
         ``values_as(int)`` returns ``tuple[int | None, ...]``, and so on. This is
-        the opt-in typed projection over the faithful core, and the pure-Python
-        counterpart to `to_numpy` (no ``numpy`` needed).
+        the opt-in typed projection over the faithful core.
 
         Matching the spec's ``dataType`` semantics, a stored ``int`` promotes to
         ``float`` (``5`` becomes ``5.0``) but a ``float`` is *not* an ``int``

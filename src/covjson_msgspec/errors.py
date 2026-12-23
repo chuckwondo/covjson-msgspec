@@ -292,9 +292,7 @@ class NotConvertibleError(CovJSONError, ValueError):
             A conformant URL template that gives two tiles the same URL.
         UNREPRESENTABLE_VALUE
             A value the target type cannot hold, where other values of its type
-            would convert: a range value the requested type cannot hold, or an
-            array element the given ``dataType`` cannot store. Fixing it means
-            fixing the values.
+            would convert. Fixing it means fixing the values.
         CURVILINEAR_GRID
             A two-dimensional x or y coordinate, which a CoverageJSON axis cannot
             hold.
