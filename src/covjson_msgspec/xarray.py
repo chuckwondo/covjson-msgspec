@@ -49,13 +49,15 @@ from msgspec import UNSET
 
 from covjson_msgspec._bridging import (
     POLYGON_DOMAIN_TYPES,
-    STANDARD_CALENDARS,
-    calendar_name,
     composite_columns,
-    coordinate_systems,
-    primitive_coordinate_identifier,
     require_checked_ndarray,
     scalar_axes,
+)
+from covjson_msgspec._coordinates import (
+    STANDARD_CALENDARS,
+    calendar_name,
+    coordinate_systems,
+    primitive_coordinate_identifier,
 )
 from covjson_msgspec._duration import to_iso_durations
 from covjson_msgspec._i18n import display

@@ -64,13 +64,15 @@ from covjson_msgspec._bridging import (
     POLYGON_DOMAIN_TYPES,
     TimeValues,
     broadcast,
-    coordinate_identifiers,
     maybe_datetime,
-    primitive_coordinate_identifier,
     range_column,
     require_checked_ndarray,
     require_time_values,
     temporal_coordinates,
+)
+from covjson_msgspec._coordinates import (
+    coordinate_identifiers,
+    primitive_coordinate_identifier,
 )
 from covjson_msgspec.axis import Axis, AxisValue
 from covjson_msgspec.coverage import Coverage, CoverageCollection

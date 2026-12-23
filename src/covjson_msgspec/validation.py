@@ -67,7 +67,7 @@ import langcodes
 import msgspec
 from msgspec import UNSET
 
-from covjson_msgspec._bridging import (
+from covjson_msgspec._coordinates import (
     calendar_name,
     coordinate_identifiers,
     coordinate_systems,

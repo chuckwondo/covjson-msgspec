@@ -56,13 +56,13 @@ from covjson_msgspec._bridging import (
     broadcast,
     composite_columns,
     maybe_datetime,
-    primitive_coordinate_identifier,
     range_column,
     require_checked_ndarray,
     require_time_values,
     scalar_axes,
     temporal_coordinates,
 )
+from covjson_msgspec._coordinates import primitive_coordinate_identifier
 from covjson_msgspec.coverage import Coverage, CoverageCollection
 from covjson_msgspec.domain import Domain
 
