@@ -35,11 +35,10 @@ into the matching ``tiled-ndarray.*`` finding with its JSON Pointer, and
 That third consumer constrains what may be added here. A repr has to display a
 malformed array, because that is exactly when a reader is looking at one, so a
 rule reports what is wrong and leaves raising to its caller. (It is also why
-`covjson_msgspec.range.tile_count` is left unguarded.) `expand_url_template` may
-raise, but it is an operation with a caller-established precondition, not a rule.
+`covjson_msgspec.assembly.tile_count` is left unguarded.)
 
 This module lives under a ``_`` prefix, exporting non-underscore names, so
-``validation`` can share the rules without importing a ``range`` private. It
+``validation`` can share the rules without importing an ``assembly`` private. It
 decides only over primitives, so it imports no consumer and cannot cycle.
 
 The two template rules read the same subdivided-axis set but report different
@@ -52,10 +51,10 @@ here. It reads no template at all, since no template satisfies the MUST once two
 same-named axes can differ in ordinal, and it does read ``shape``, which the
 other two never do, because the ordinals are what collide.
 
-The ``urlTemplate`` grammar is here too: one private pattern that the template
-rules read a template's variables with and `expand_url_template` substitutes them
-with, so a rule that judges a template and the assembly that expands it cannot
-disagree about what a variable is. The pattern itself is never exported.
+The ``urlTemplate`` grammar is here too: `TEMPLATE_VARIABLE_RE`, one pattern that
+the template rules read a template's variables with and `covjson_msgspec.assembly`
+substitutes them with, so a rule that judges a template and the assembly that
+expands it cannot disagree about what a variable is.
 
 Spec: [TiledNdArray objects](https://github.com/covjson/specification/blob/master/spec.md#63-tiledndarray-objects).
 """
@@ -63,13 +62,12 @@ Spec: [TiledNdArray objects](https://github.com/covjson/specification/blob/maste
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 
 # A single Level 1 RFC 6570 expression, e.g. ``{t}`` in a tile url template. The
-# one home for the grammar, private because what callers need from it is
-# exported as functions: the template rules find with it, `expand_url_template`
+# one home for the grammar: the template rules find with it, and tile assembly
 # substitutes with it.
-_TEMPLATE_VARIABLE_RE = re.compile(r"\{([^{}]+)\}")
+TEMPLATE_VARIABLE_RE = re.compile(r"\{([^{}]+)\}")
 
 
 def non_positive_tile_sizes(
@@ -164,7 +162,7 @@ def variables_not_subdivided(
 
     return tuple(
         name
-        for name in dict.fromkeys(_TEMPLATE_VARIABLE_RE.findall(template))
+        for name in dict.fromkeys(TEMPLATE_VARIABLE_RE.findall(template))
         if name not in subdivided
     )
 
@@ -216,7 +214,7 @@ def axes_missing_variables(
     >>> axes_missing_variables(("x", "x", "y", "x"), (1, 1, 1, None), "tile.covjson")
     ('x', 'y')
     """
-    present = set(_TEMPLATE_VARIABLE_RE.findall(template))
+    present = set(TEMPLATE_VARIABLE_RE.findall(template))
 
     return tuple(
         name
@@ -344,64 +342,6 @@ def duplicate_subdivided_axes(
         for name, entries in grouped.items()
         if len(entries) > 1 and any(many_tiles for _, many_tiles in entries)
     )
-
-
-def expand_url_template(template: str, variables: Mapping[str, int]) -> str:
-    """Expand a Level 1 RFC 6570 URL template with integer tile indices.
-
-    Substitutes each ``{name}`` in ``template`` with ``variables[name]``.
-    CoverageJSON tile ``urlTemplate`` values are Level 1 (simple ``{var}``
-    expansion only) and the values are non-negative tile ordinals, so no
-    percent-encoding is needed. It is homed beside the template rules so that
-    reading a template's variables and writing them back cannot disagree about
-    the grammar.
-
-    Every ``{name}`` must be a key of ``variables``, which
-    `covjson_msgspec.range` establishes with `variables_not_subdivided` before
-    enumerating any tile, so a name absent here is a layout bug rather than a
-    document defect.
-
-    Parameters
-    ----------
-    template
-        The url template, e.g. ``"tiles/{y}-{x}.covjson"``.
-    variables
-        The tile ordinal for each partitioned axis name.
-
-    Returns
-    -------
-    str
-        The expanded URL.
-
-    Raises
-    ------
-    ValueError
-        If the template names a variable absent from ``variables``. A caller that
-        gates on `variables_not_subdivided` first never reaches this, and
-        `_tile_layout` does exactly that so it can name every offender at once.
-        The guard is here so this function stays diagnosable when called on its
-        own, rather than failing as a bare `KeyError` from inside `re.sub`.
-
-    Examples
-    --------
-    >>> expand_url_template("tiles/{y}-{x}.covjson", {"y": 0, "x": 3})
-    'tiles/0-3.covjson'
-    >>> expand_url_template("tiles/{t}.covjson", {})
-    Traceback (most recent call last):
-        ...
-    ValueError: url template 'tiles/{t}.covjson' has no value for variable 't'
-    """
-
-    def _substitute(match: re.Match[str]) -> str:
-        name = match.group(1)
-
-        if name not in variables:
-            msg = f"url template {template!r} has no value for variable {name!r}"
-            raise ValueError(msg)
-
-        return str(variables[name])
-
-    return _TEMPLATE_VARIABLE_RE.sub(_substitute, template)
 
 
 def _subdivided_axes(

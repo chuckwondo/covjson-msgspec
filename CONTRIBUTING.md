@@ -56,14 +56,22 @@ Core model (`src/covjson_msgspec/`):
 - `findings.py`: the findings `validate()` reports (`Issue`, one struct per
   finding kind, and `Severity`).
 - `errors.py`: the `CovJSONError` hierarchy.
-- `_fetch.py`: the injected-fetcher seam (`Fetch` / `AsyncFetch`). The core never
-  performs I/O.
-- `media_type.py` (HTTP helpers), `subset.py` (`isel` / `sel`), `_bridging.py`
-  and `_repr.py` (shared helpers).
+- `_coordinates.py`: what the spec says about a domain's coordinates, read by
+  both `validate()` and the bridges.
 
-Bridges, each behind an extra: `numpy` (methods on `NdArray`, in `range.py`),
-`xarray.py`, `pandas.py`, `geo.py`. The [design decisions](docs/design/index.md)
-cover why a bridge is a method versus a free function in its own module.
+Built on the core, which never depends on them at import time:
+
+- `_fetch.py`: the injected-fetcher seam (`Fetch` / `AsyncFetch`). The library
+  never performs I/O.
+- `assembly.py`: fetches a `TiledNdArray`'s tiles through that seam and stitches
+  them into one `NdArray`.
+- `media_type.py` (HTTP helpers), `subset.py` (`isel` / `sel`), `_bridging.py`
+  (helpers the bridges share), and `_repr.py` (the HTML display).
+
+Bridges, each behind an extra: `numpy` (methods on `NdArray` that delegate to
+`_numpy.py`), `xarray.py`, `pandas.py`, `geo.py`. The
+[design decisions](docs/design/index.md) cover why a bridge is a method versus a
+free function in its own module.
 
 ## Coding conventions
 

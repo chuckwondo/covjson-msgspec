@@ -5,6 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from bridge_samples import gregorian_series
 from covjson_msgspec import (
     Axis,
     Category,
@@ -23,7 +24,6 @@ from covjson_msgspec import (
     to_datetime,
     to_pandas,
 )
-from samples import gregorian_series
 
 
 def test_point_is_single_row_with_scalar_columns() -> None:

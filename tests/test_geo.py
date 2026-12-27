@@ -11,6 +11,7 @@ import pandas as pd
 import pytest
 from shapely import LineString, Point, Polygon
 
+from bridge_samples import gregorian_series
 from corpus_docs import corpus_coverages
 from covjson_msgspec import (
     Axis,
@@ -26,7 +27,6 @@ from covjson_msgspec import (
     to_geopandas,
     validate,
 )
-from samples import gregorian_series
 
 # The corpus documents the geo bridge refuses, and the reason each one gives.
 # Pinning the bucket per document is what makes the sweep a regression net: with a

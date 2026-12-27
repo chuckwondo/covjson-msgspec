@@ -64,13 +64,15 @@ from covjson_msgspec._bridging import (
     POLYGON_DOMAIN_TYPES,
     TimeValues,
     broadcast,
-    coordinate_identifiers,
     maybe_datetime,
-    primitive_coordinate_identifier,
     range_column,
     require_checked_ndarray,
     require_time_values,
     temporal_coordinates,
+)
+from covjson_msgspec._coordinates import (
+    coordinate_identifiers,
+    primitive_coordinate_identifier,
 )
 from covjson_msgspec.axis import Axis, AxisValue
 from covjson_msgspec.coverage import Coverage, CoverageCollection
@@ -143,7 +145,9 @@ def to_geopandas(
     times
         How temporal coordinates reach the frame, as on
         [`to_pandas`][covjson_msgspec.to_pandas]. ``"datetime"`` (the default)
-        parses a standard-calendar axis to pandas datetimes. ``"raw"`` leaves
+        parses a standard-calendar axis to pandas datetimes. A ``±hh:mm`` offset
+        is flattened to naive UTC, where
+        [`to_datetime`][covjson_msgspec.to_datetime] keeps it. ``"raw"`` leaves
         every temporal coordinate as the value the document carried, which is
         both the only way to keep a reduced Spec 5.2 form (``"2013"``,
         ``"2013-01"``) distinguishable from the instant it would be promoted to,

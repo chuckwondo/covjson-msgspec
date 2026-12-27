@@ -1,4 +1,4 @@
-"""Bridge-independent conversion of CoverageJSON temporal strings to ``datetime``.
+"""Convert CoverageJSON temporal strings to ``datetime``.
 
 CoverageJSON stores temporal coordinate values as raw ISO 8601 strings, and the
 model never parses them (decode is byte-faithful). This module is the opt-in,
@@ -242,12 +242,8 @@ def to_datetime(value: str) -> datetime | None:
     `Unrepresentable` valid form or a `Malformed` string). A caller that needs to
     tell those apart, or wants the detected `Precision`, uses `resolve` instead.
 
-    This is also the faithful path for a ``±hh:mm`` offset: the result keeps the
-    offset (it is timezone-aware), whereas the export bridges (`to_xarray`,
-    `to_pandas`) flatten a standard-calendar offset to naive-UTC. So when the zone
-    matters, resolve the (Gregorian) axis values with this rather than reading the
-    tz off a bridge's output. This parses the Gregorian forms only, so it does not
-    serve a non-standard calendar (its cftime path handles those).
+    A ``±hh:mm`` offset is kept, so the result is timezone-aware. Only the
+    Gregorian forms are parsed, so this does not serve a non-standard calendar.
 
     Parameters
     ----------
@@ -271,8 +267,7 @@ def to_datetime(value: str) -> datetime | None:
     >>> to_datetime("2010-13-99") is None
     True
 
-    An offset is preserved, so a whole axis keeps its zone where a bridge would
-    flatten it:
+    An offset is kept, so a whole axis keeps its zone:
 
     >>> [to_datetime(v).isoformat() for v in ("2020-01-15T00:00:00+05:00",
     ...                                       "2020-01-15T00:00:00-08:00")]

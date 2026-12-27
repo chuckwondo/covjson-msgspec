@@ -127,7 +127,7 @@ class TemporalRS(CovJSONStruct, frozen=True, tag="TemporalRS"):
     on their axis (see `covjson_msgspec.axis.AxisValue`). A non-Gregorian calendar
     therefore round-trips untouched. Checking the calendar is opt-in, via
     [`validate`][covjson_msgspec.validate], and so is interpretation, via
-    `covjson_msgspec.temporal.to_datetime` (stdlib) or the export bridges.
+    `covjson_msgspec.temporal.to_datetime`.
 
     Examples
     --------

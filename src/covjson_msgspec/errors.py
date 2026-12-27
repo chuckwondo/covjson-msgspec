@@ -266,10 +266,10 @@ class NotConvertibleError(CovJSONError, ValueError):
     Examples
     --------
     >>> err = NotConvertibleError(
-    ...     "x is 2-D", code=NotConvertibleError.Code.CURVILINEAR_GRID
+    ...     "1.5 is not an int", code=NotConvertibleError.Code.UNREPRESENTABLE_VALUE
     ... )
     >>> err.code
-    <Code.CURVILINEAR_GRID: 'curvilinear-grid'>
+    <Code.UNREPRESENTABLE_VALUE: 'unrepresentable-value'>
     """
 
     class Code(enum.StrEnum):
@@ -292,9 +292,7 @@ class NotConvertibleError(CovJSONError, ValueError):
             A conformant URL template that gives two tiles the same URL.
         UNREPRESENTABLE_VALUE
             A value the target type cannot hold, where other values of its type
-            would convert: a range value the requested type cannot hold, or an
-            array element the given ``dataType`` cannot store. Fixing it means
-            fixing the values.
+            would convert. Fixing it means fixing the values.
         CURVILINEAR_GRID
             A two-dimensional x or y coordinate, which a CoverageJSON axis cannot
             hold.
@@ -584,8 +582,8 @@ def _rebuild(
 
     Examples
     --------
-    >>> _rebuild(ReferencedDocumentError, ("tile 0 is not an NdArray",), {})
-    ReferencedDocumentError('tile 0 is not an NdArray')
+    >>> _rebuild(CovJSONError, ("the message",), {})
+    CovJSONError('the message')
     """
     error = cls.__new__(cls, *args)
     error.__dict__.update(state)

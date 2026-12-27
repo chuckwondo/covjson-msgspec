@@ -69,9 +69,8 @@ class Axis(CovJSONStruct, frozen=True):
     parsed into ``datetime``: decode -> encode is byte-faithful, so ``Z`` vs
     ``+00:00``, fractional seconds, and dates outside numpy's ``datetime64``
     range all survive a round trip. Parsing to a ``datetime`` is opt-in, via
-    `covjson_msgspec.temporal.to_datetime` (stdlib) or the pandas/xarray export
-    bridges. See `covjson_msgspec.referencing.TemporalRS` for the companion
-    calendar note.
+    `covjson_msgspec.temporal.to_datetime`. See
+    `covjson_msgspec.referencing.TemporalRS` for the companion calendar note.
 
     Examples
     --------

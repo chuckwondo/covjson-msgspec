@@ -705,8 +705,6 @@ def _synthetic_grid(*, quick: bool) -> bytes:
     >>> type(cm.decode(raw)).__name__
     'Coverage'
     """
-    import numpy as np
-
     from covjson_msgspec import Axis, Coverage, Domain, NdArray
     from covjson_msgspec.referencing import ReferenceSystem, ReferenceSystemConnection
 
@@ -722,8 +720,11 @@ def _synthetic_grid(*, quick: bool) -> bytes:
             ],
         ),
         ranges={
-            "v": NdArray.from_numpy(
-                np.arange(side**2, dtype=float).reshape(side, side), ("y", "x")
+            "v": NdArray(
+                data_type="float",
+                values=tuple(map(float, range(side**2))),
+                shape=(side, side),
+                axis_names=("y", "x"),
             )
         },
     )
