@@ -201,7 +201,7 @@ select = [
 ban-relative-imports = "all"
 
 [tool.mypy]
-files             = [ "src", "tests", "benchmarks" ]
+files             = [ "src", "tests", "benchmarks", "scripts" ]
 strict            = true
 warn_unreachable  = true
 enable_error_code = [ "redundant-expr", "truthy-bool", "ignore-without-code" ]
@@ -215,13 +215,13 @@ module                 = [ "cftime" ]
 ignore_missing_imports = true
 
 [tool.basedpyright]
-include          = [ "src", "tests", "benchmarks" ]
+include          = [ "src", "tests", "benchmarks", "scripts" ]
 typeCheckingMode = "strict"
 
 # Check src + tests (mirroring mypy's `files` and basedpyright's `include`) so a
 # bare `uvx ty check` covers the same set as the blocking checkers.
 [tool.ty.src]
-include = [ "src", "tests", "benchmarks" ]
+include = [ "src", "tests", "benchmarks", "scripts" ]
 
 # ty is an informational (non-blocking) checker. The negative tests listed below
 # deliberately pass a wrong-typed argument to a public function, guarded by mypy's
@@ -247,7 +247,7 @@ rules = { invalid-argument-type = "ignore" }
 # mypy / basedpyright pair flag.
 [tool.pyrefly]
 preset           = "strict"
-project_includes = [ "src", "tests", "benchmarks" ]
+project_includes = [ "src", "tests", "benchmarks", "scripts" ]
 search_path      = [ "src", "tests", "benchmarks" ]
 
 [tool.pyrefly.errors]
