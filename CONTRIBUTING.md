@@ -105,8 +105,9 @@ Code:
 - Do not import another module's `_private` member. To share an internal helper,
   give it a home in a `_`-prefixed module and import its non-underscore name
   ([why](docs/design/index.md#conventions-explained)).
-- Place `_private` module functions after the public API. Give them full
-  numpy-style docstrings with cheap, runnable examples.
+- Place `_private` module functions after the public API. Under `src/`, give
+  them full numpy-style docstrings with cheap, runnable examples. Elsewhere, one
+  sentence is enough, with an example where the logic is not obvious.
 - Prefer implicit iteration (comprehensions, generator expressions,
   `itertools.chain`) over explicit `for` / `while` where it stays readable.
 - Build behavior from small, single-purpose, composable functions. Compose with
