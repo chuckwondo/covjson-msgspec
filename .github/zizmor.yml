@@ -1,0 +1,6 @@
+rules:
+  # zizmor takes the `release/*` push branch for a sign that the workflow publishes. CI
+  # does not publish or upload anything, so a poisoned cache cannot reach a user.
+  cache-poisoning:
+    ignore:
+      - ci.yml

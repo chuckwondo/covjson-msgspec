@@ -6,8 +6,8 @@
 """Strip a checkout of this project down to the core that 0.1.0 ships.
 
 ADR-0025 ships only the core in 0.1.0 and leaves everything else on `main`. This
-script deletes the rest from a copy of the repository. What ships is a keep-list, so
-a new module, exception class, or extra stays out until someone lists it here.
+script deletes the rest from a copy of the repository. What ships is a keep-list, so a
+new module, exception class, extra, or docs page stays out until someone lists it here.
 
 Run it on a copy, never on a working checkout, because it edits the tree in place:
 
@@ -67,6 +67,24 @@ KEEP_EXCEPTIONS: Final[Mapping[str, Set[str]]] = {
 
 # The optional dependencies that ship.
 KEEP_EXTRAS: Final[Set[str]] = set()
+
+# The pages, under `docs/`, that ship.
+KEEP_PAGES: Final[Set[str]] = {
+    "concepts",
+    "getting-started",
+    "guides/validation",
+    "index",
+    "reference/coverage",
+    "reference/domain",
+    "reference/exceptions",
+    "reference/index",
+    "reference/media-type",
+    "reference/parameter",
+    "reference/range",
+    "reference/referencing",
+    "reference/temporal",
+    "reference/validation",
+}
 
 # The methods on core classes that do not ship.
 MOVED_METHODS: Final[Mapping[str, Set[str]]] = {
@@ -130,6 +148,13 @@ MOVED_TEST_SUPPORT: Final[Set[str]] = {
     "fetchers",
 }
 
+# The directories, under `docs/`, that stay in the repository but not on the site.
+EXCLUDED_DOCS: Final[Set[str]] = {
+    "adr",
+    "comparison",
+    "design",
+}
+
 
 def main() -> None:
     """Run the command that the arguments select."""
@@ -151,10 +176,14 @@ def strip(tree: Path) -> None:
     Raises
     ------
     SystemExit
-        If the keep-list includes a module, exception class, or `Code` member that
-        does not exist, because a rename has then left the keep-list stale. Also if
+        If the keep-list includes a module, exception class, `Code` member, or page
+        that does not exist, because a rename has then left the keep-list stale. Also if
         ``tree`` is a git checkout with uncommitted changes, untracked files included,
-        because git could not restore what this deletes.
+        because git could not restore what this deletes, or if ``git status`` fails
+        there. Also if ``pyproject.toml`` or ``properdocs.yml`` does not have the form
+        that this expects, because something that does not ship could then ship.
+    CalledProcessError
+        If ``ruff`` or ``uv lock`` fails.
     """
     if (tree / ".git").exists():
         # The option overrides a user's setting that hides untracked files.
@@ -176,10 +205,16 @@ def strip(tree: Path) -> None:
     if missing := [
         *(name for name in sorted(KEEP_MODULES) if not _module(package, name).exists()),
         *_missing_exceptions(errors, KEEP_EXCEPTIONS),
+        *(
+            f"docs/{name}.md"
+            for name in sorted(KEEP_PAGES)
+            if not (tree / "docs" / f"{name}.md").exists()
+        ),
     ]:
         msg = f"the keep-list includes names that do not exist: {', '.join(missing)}"
         raise SystemExit(msg)
 
+    documentable = _documentable_names(package)
     exceptions = _class_names(errors) - KEEP_EXCEPTIONS.keys()
     modules = {f"{PACKAGE}.{name}" for name in _delete_moved_modules(package)}
 
@@ -196,6 +231,8 @@ def strip(tree: Path) -> None:
     )
 
     _tidy(tree, package)
+    _strip_docs(tree, documentable - _documentable_names(package))
+
     _run(tree, "uv", "lock", "--quiet")
 
 
@@ -223,7 +260,7 @@ def core_source(source: str, modules: Set[str], exceptions: Set[str]) -> str:
     source = without_code_members(source, KEEP_EXCEPTIONS)
     source = without_imports(source, modules, exceptions)
 
-    return without_exports(source, _undefined_exports(source))
+    return without_exports(source, _exports(source) - _module_names(source))
 
 
 def without_definitions(source: str, names: Set[str]) -> str:
@@ -560,6 +597,179 @@ def without_extras(pyproject: str, kept: Set[str]) -> str:
     return stripped
 
 
+def without_stubs(page: str, removed: Set[str]) -> str:
+    r"""Drop the ``:::`` stubs of names that do not ship.
+
+    Parameters
+    ----------
+    page
+        The text of an API reference page.
+    removed
+        The dotted names whose stubs to drop.
+
+    Returns
+    -------
+    str
+        The text without those stubs, each dropped with its options and the blank line
+        above it. A stub of any other name stays, so that the strict docs build reports
+        one that is wrong.
+
+    Examples
+    --------
+    >>> page = '''\
+    ... # Ranges
+    ...
+    ... ::: pkg.Kept
+    ...
+    ... ::: pkg.Dropped
+    ...     options:
+    ...       members: false
+    ...
+    ... ::: pkg.Kept.method
+    ... '''
+    >>> stripped = without_stubs(page, {"pkg.Dropped"})
+    >>> print(stripped, end="")
+    # Ranges
+    <BLANKLINE>
+    ::: pkg.Kept
+    <BLANKLINE>
+    ::: pkg.Kept.method
+    >>> without_stubs(stripped, {"pkg.Dropped"}) == stripped
+    True
+    """
+    return re.sub(
+        r"^\n::: (\S+)\n(?: +\S.*\n)*",
+        lambda stub: "" if stub[1] in removed else stub[0],
+        page,
+        flags=re.MULTILINE,
+    )
+
+
+def without_nav_entries(config: str, pages: Set[str]) -> str:
+    r"""Drop pages from the site's navigation, with each group that they empty.
+
+    Parameters
+    ----------
+    config
+        The text of ``properdocs.yml``.
+    pages
+        The paths of the pages to drop, relative to ``docs/``.
+
+    Returns
+    -------
+    str
+        The text without the entries.
+
+    Examples
+    --------
+    >>> config = '''\
+    ... not_in_nav: |
+    ...   adr/README.md
+    ... nav:
+    ...   - Home: index.md
+    ...   - Guides:
+    ...       - Bridges:
+    ...           - numpy: guides/numpy.md
+    ...       - Validation: guides/validation.md
+    ...   - Design decisions:
+    ...       - Records:
+    ...           - About: adr/README.md
+    ... '''
+    >>> pages = {"adr/README.md", "guides/numpy.md"}
+    >>> stripped = without_nav_entries(config, pages)
+    >>> print(stripped, end="")
+    not_in_nav: |
+      adr/README.md
+    nav:
+      - Home: index.md
+      - Guides:
+          - Validation: guides/validation.md
+    >>> without_nav_entries(stripped, pages) == stripped
+    True
+    """
+    kept: list[str] = []
+
+    # From the bottom up, so that a group's remaining entries are known at its title.
+    for line in reversed(_lines(config)):
+        entry = re.fullmatch(r" *- (?:.* )?(\S+)\n", line)
+        is_dropped_page = entry and entry[1] in pages
+        is_group = re.fullmatch(r" *- .*:\n", line)
+        is_emptied = is_group and not (kept and _indent(kept[-1]) > _indent(line))
+
+        if not is_dropped_page and not is_emptied:
+            kept.append(line)
+
+    return "".join(reversed(kept))
+
+
+def with_excluded_docs(config: str) -> str:
+    r"""Leave `EXCLUDED_DOCS` off the site, rather than only out of its navigation.
+
+    A page listed in ``not_in_nav`` is still built and published, so ``exclude_docs``
+    replaces that setting, along with the comment directly above it.
+
+    Parameters
+    ----------
+    config
+        The text of ``properdocs.yml``.
+
+    Returns
+    -------
+    str
+        The text with the setting replaced, or unchanged when it already was.
+
+    Raises
+    ------
+    SystemExit
+        If ``not_in_nav`` does not have the form that this expects, because the site
+        would then publish the pages.
+
+    Examples
+    --------
+    >>> config = '''\
+    ... # Why these pages are not in the nav.
+    ... not_in_nav: |
+    ...   adr/template.md
+    ...
+    ... nav:
+    ...   - Home: index.md
+    ... '''
+    >>> stripped = with_excluded_docs(config)
+    >>> print(stripped, end="")
+    # Kept in the repository but not published, because these pages also describe what
+    # this release does not ship (ADR-0025).
+    exclude_docs: |
+      adr/
+      comparison/
+      design/
+    <BLANKLINE>
+    nav:
+      - Home: index.md
+    >>> with_excluded_docs(stripped) == stripped
+    True
+    >>> with_excluded_docs("not_in_nav: adr/template.md\n")
+    Traceback (most recent call last):
+        ...
+    SystemExit: properdocs.yml has no setting of the form `not_in_nav: |`
+    """
+    directories = "".join(f"  {name}/\n" for name in sorted(EXCLUDED_DOCS))
+    setting = (
+        "# Kept in the repository but not published, because these pages also describe"
+        " what\n# this release does not ship (ADR-0025).\n"
+        f"exclude_docs: |\n{directories}"
+    )
+
+    stripped = re.sub(
+        r"^(?:#.*\n)*not_in_nav: \|\n(?: +\S.*\n)+", setting, config, flags=re.MULTILINE
+    )
+
+    if setting not in stripped:
+        msg = "properdocs.yml has no setting of the form `not_in_nav: |`"
+        raise SystemExit(msg)
+
+    return stripped
+
+
 class _Edit(NamedTuple):
     """The text that replaces the lines from ``first`` to ``last``, numbered from 1."""
 
@@ -693,16 +903,25 @@ def _export_nodes(source: str) -> Sequence[ast.Constant]:
     ]
 
 
-def _undefined_exports(source: str) -> Set[str]:
-    """Return the names in ``__all__`` that the module does not define or import."""
+def _exports(source: str) -> Set[str]:
+    """Return the names in a module's ``__all__``."""
+    return {str(name.value) for name in _export_nodes(source)}
+
+
+def _module_names(source: str) -> Set[str]:
+    """Return the names that a module defines or imports at its top level."""
     symbols = symtable.symtable(source, "<source>", "exec").get_symbols()
-    defined = {
+
+    return {
         symbol.get_name()
         for symbol in symbols
         if symbol.is_assigned() or symbol.is_imported()
     }
 
-    return {str(name.value) for name in _export_nodes(source)} - defined
+
+def _indent(line: str) -> int:
+    """Return how many spaces a line starts with."""
+    return len(line) - len(line.lstrip(" "))
 
 
 def _table_entries(lines: list[str], start: int) -> Iterator[_Entry]:
@@ -791,6 +1010,60 @@ def _delete_moved_tests(tests: Path) -> None:
         # git does not record an empty directory, so a checkout never has one.
         if path.parent.exists() and not list(path.parent.iterdir()):
             path.parent.rmdir()
+
+
+def _documentable_names(package: Path) -> Set[str]:
+    """Return the dotted names that a stub in the API reference can refer to.
+
+    These are the package's exports, and each top-level name of its modules.
+    """
+    exports = _exports(_module(package, "__init__").read_text(encoding="utf-8"))
+
+    return {
+        *(f"{PACKAGE}.{name}" for name in exports),
+        *(
+            f"{PACKAGE}.{path.stem}.{name}"
+            for path in package.glob("*.py")
+            for name in _module_names(path.read_text(encoding="utf-8"))
+        ),
+    }
+
+
+def _moved_pages(docs: Path) -> Set[str]:
+    """Return the paths, relative to ``docs``, of the pages that do not ship.
+
+    It leaves out the pages in `EXCLUDED_DOCS`, because they stay in the repository.
+    """
+    pages = {path.relative_to(docs) for path in docs.rglob("*.md")}
+
+    return {
+        page.as_posix()
+        for page in pages
+        if page.parts[0] not in EXCLUDED_DOCS
+        and page.with_suffix("").as_posix() not in KEEP_PAGES
+    }
+
+
+def _strip_docs(tree: Path, removed: Set[str]) -> None:
+    """Delete the moved pages, and what the rest of the site has about them."""
+    docs = tree / "docs"
+    moved = _moved_pages(docs)
+
+    for name in moved:
+        (docs / name).unlink()
+
+    for path in (docs / "reference").glob("*.md"):
+        page = path.read_text(encoding="utf-8")
+        path.write_text(without_stubs(page, removed), encoding="utf-8")
+
+    excluded = {
+        path.relative_to(docs).as_posix()
+        for name in EXCLUDED_DOCS
+        for path in (docs / name).rglob("*.md")
+    }
+    config = tree / "properdocs.yml"
+    text = without_nav_entries(config.read_text(encoding="utf-8"), moved | excluded)
+    config.write_text(with_excluded_docs(text), encoding="utf-8")
 
 
 def _tidy(tree: Path, package: Path) -> None:
