@@ -21,7 +21,8 @@ Mapping
   ``id``, and a vertical system sets ``positive`` up/down.
 - A continuous parameter contributes ``units`` (and ``standard_name`` /
   ``long_name``). A categorical parameter contributes CF ``flag_values`` /
-  ``flag_meanings``.
+  ``flag_meanings``, one pair per code. On import, codes with the same meaning
+  form one category whose identifier is the first code as a string.
 
 Polygon domains carry vector geometry rather than a grid, so they belong in the
 geopandas bridge. `to_xarray` rejects them.
@@ -1370,8 +1371,8 @@ def _flags(
 
     Pairs each category (that has an encoded code) with its label: the codes
     become ``flag_values`` and the underscore-joined labels (`_flag_meaning`)
-    become the space-joined ``flag_meanings`` string, kept 1:1. A category encoded
-    with multiple codes keeps its first (a documented simplification).
+    become the space-joined ``flag_meanings`` string. A category with several
+    codes contributes its label once per code.
 
     Parameters
     ----------
@@ -1386,13 +1387,12 @@ def _flags(
         ``(flag_values, flag_meanings)``: the integer codes and the space-joined
         meanings string.
     """
-    # CF flag_values are 1:1 with meanings. Build the pairs together so they
-    # cannot drift, then split them. A multi-code category keeps its first code
-    # (a documented simplification).
+    # Build the pairs together so the CF flag values and meanings stay aligned.
     pairs = [
-        (code[0] if isinstance(code, tuple) else code, _flag_meaning(category.label))
+        (code, _flag_meaning(category.label))
         for category in categories
-        if (code := encoding.get(category.id)) is not None
+        if (codes := encoding.get(category.id)) is not None
+        for code in (codes if isinstance(codes, tuple) else (codes,))
     ]
 
     return tuple(value for value, _ in pairs), " ".join(meaning for _, meaning in pairs)
@@ -2520,16 +2520,24 @@ def _parameter_from_variable(name: str, variable: xr.DataArray) -> Parameter | N
     if "flag_values" in attrs and "flag_meanings" in attrs:
         codes = [int(code) for code in np.atleast_1d(attrs["flag_values"]).tolist()]
         meanings = str(attrs["flag_meanings"]).split()
-        # strict=False tolerates CF data in the wild where flag_values and
-        # flag_meanings disagree in length: pair up to the shorter of the two
-        # rather than raising on a malformed source attribute.
+        by_meaning: dict[str, list[int]] = {}
+
+        for code, meaning in zip(codes, meanings, strict=False):
+            by_meaning.setdefault(meaning, []).append(code)
+
         categories = tuple(
-            Category(id=str(code), label=i18n(meaning.replace("_", " ")))
-            for code, meaning in zip(codes, meanings, strict=False)
+            Category(id=str(group[0]), label=i18n(meaning.replace("_", " ")))
+            for meaning, group in by_meaning.items()
         )
         observed = ObservedProperty(label=i18n(label), categories=categories)
+        encoding: CategoryEncoding = {
+            str(group[0]): group[0] if len(group) == 1 else tuple(group)
+            for group in by_meaning.values()
+        }
+        # Keep the existing encoding for flag values without a meaning (#380).
+        encoding.update((str(code), code) for code in codes[len(meanings) :])
 
-        return Parameter.categorical(observed, {str(code): code for code in codes})
+        return Parameter.categorical(observed, encoding)
 
     if (units := attrs.get("units")) is not None:
         observed = ObservedProperty(label=i18n(label))

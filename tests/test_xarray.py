@@ -635,6 +635,66 @@ def test_categorical_parameter_sets_flag_attrs() -> None:
     assert ds["lc"].attrs["flag_meanings"] == "Open_water Forest"
 
 
+def test_roundtrip_keeps_every_code_of_a_category() -> None:
+    land_cover = ObservedProperty(
+        label=i18n("Land cover"),
+        categories=(
+            Category(id="grass", label=i18n("Grass")),
+            Category(id="forest", label=i18n("Forest")),
+        ),
+    )
+    cov = Coverage(
+        domain=Domain.grid(
+            x=Axis.listed((10.0, 11.0, 12.0)),
+            y=Axis.listed((20.0,)),
+            referencing=(
+                ReferenceSystemConnection(
+                    coordinates=("x", "y"), system=ReferenceSystem.geographic()
+                ),
+            ),
+        ),
+        ranges={
+            "lc": NdArray(
+                data_type="integer",
+                values=(1, 2, 3),
+                shape=(1, 3),
+                axis_names=("y", "x"),
+            )
+        },
+        parameters={
+            "lc": Parameter.categorical(land_cover, {"grass": 1, "forest": (2, 3)})
+        },
+    )
+    ds = to_xarray(cov)
+
+    assert ds["lc"].attrs["flag_values"] == (1, 2, 3)
+    assert ds["lc"].attrs["flag_meanings"] == "Grass Forest Forest"
+
+    back = from_xarray(ds)
+
+    assert _nd(back, "lc").values == (1, 2, 3)
+    assert _params(back)["lc"].category_encoding == {"1": 1, "2": (2, 3)}
+    assert validate(back, check_values=True).errors == ()
+
+
+def test_repeated_flag_meanings_group_nonadjacent_codes_in_order() -> None:
+    attrs = {
+        "flag_values": np.array([3, 1, 2], dtype=np.int8),
+        "flag_meanings": "Open_water Forest Open_water",
+    }
+    ds = xr.Dataset(
+        {"lc": (("lat", "lon"), [[3, 1, 2]], attrs)},
+        coords={"lat": [20.0], "lon": [10.0, 11.0, 12.0]},
+    )
+    parameter = _params(from_xarray(ds))["lc"]
+
+    assert parameter.category_encoding == {"3": (3, 2), "1": 1}
+    assert parameter.observed_property.categories == (
+        Category(id="3", label=i18n("Open water")),
+        Category(id="1", label=i18n("Forest")),
+    )
+
+
 def test_trajectory_composite_axis_becomes_non_dim_coords() -> None:
     composite = Axis(
         data_type="tuple",
