@@ -9,15 +9,8 @@ ADR-0025 ships only the core in 0.1.0 and leaves everything else on `main`. This
 script deletes the rest from a copy of the repository. What ships is a keep-list, so a
 new module, exception class, extra, or docs page stays out until someone lists it here.
 
-Run it on a copy, never on a working checkout, because it edits the tree in place:
-
-    git archive HEAD | tar -x -C COPY
-    scripts/strip_to_core.py strip COPY
-
-Then check that the copy works alone, under a Python that has only what it needs:
-
-    uv sync --project COPY --no-default-groups --group core-test --all-extras
-    COPY/.venv/bin/python scripts/strip_to_core.py check . COPY
+Run it on a copy, never on a working checkout, because it edits the tree in place.
+CONTRIBUTING.md has the commands that strip a copy and check it.
 """
 
 from __future__ import annotations
