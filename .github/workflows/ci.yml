@@ -5,7 +5,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "release/*"]
   pull_request:
 
 permissions:
@@ -224,8 +224,77 @@ jobs:
           cache-suffix: docs
       - name: Install docs toolchain (only the docs group, no bridges)
         run: uv sync --locked --only-group docs --quiet
+      # A link to a page in `exclude_docs` is broken on the site, but properdocs logs it
+      # at INFO, which --strict does not fail on.
       - name: Build the docs (strict)
-        run: uv run --no-sync properdocs build --strict
+        run: |
+          set -o pipefail
+          uv run --no-sync properdocs build --strict 2>&1 | tee "$RUNNER_TEMP/docs.log"
+          if grep --quiet "excluded from the built site" "$RUNNER_TEMP/docs.log"; then
+            echo "::error::A page links to a page that is not on the site."
+            exit 1
+          fi
+
+  # The core that 0.1.0 ships (ADR-0025) must work without the rest. This strips a copy
+  # of the repository down to the core, and checks it in an environment with nothing
+  # else, so a core change that depends on a part 0.1.0 leaves out fails here.
+  core:
+    needs: config
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up uv and Python ${{ fromJSON(needs.config.outputs.python-versions)[0] }}
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ fromJSON(needs.config.outputs.python-versions)[0] }}
+          enable-cache: true
+          cache-suffix: core
+      - name: Run the strip script's doctests
+        run: uv run --no-project python -m doctest scripts/strip_to_core.py
+      - name: Strip a copy of the repository
+        run: |
+          mkdir "$RUNNER_TEMP/core"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/core"
+          scripts/strip_to_core.py strip "$RUNNER_TEMP/core"
+      # The comparison with a release branch relies on this.
+      - name: Check that a second strip changes nothing
+        run: |
+          cp -R "$RUNNER_TEMP/core" "$RUNNER_TEMP/twice"
+          scripts/strip_to_core.py strip "$RUNNER_TEMP/twice"
+          diff -r "$RUNNER_TEMP/core" "$RUNNER_TEMP/twice"
+      # On a release branch, a difference is something that does not ship, such as a
+      # module that a cherry-pick brought back. On main, there is always a difference.
+      # The condition is on the step because `Required checks` fails on a skipped job.
+      - name: Check that a release branch is already stripped
+        if: startsWith(github.ref, 'refs/heads/release/') || startsWith(github.base_ref, 'release/')
+        run: |
+          mkdir "$RUNNER_TEMP/branch"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/branch"
+          diff -r "$RUNNER_TEMP/branch" "$RUNNER_TEMP/core"
+      # Every extra left in the copy is one that ships.
+      - name: Install the stripped copy and its test tools
+        run: >-
+          uv sync --project "$RUNNER_TEMP/core" --locked --quiet
+          --no-default-groups --group core-test --all-extras
+      # The environment that the other checks use has every extra that ships, so they
+      # pass when a module that everyone imports needs an extra.
+      - name: Check that the package imports without its extras
+        run: >-
+          uv run --isolated --project "$RUNNER_TEMP/core" --locked --quiet
+          --no-default-groups python -c "import covjson_msgspec"
+      - name: Check the stripped copy
+        run: |
+          "$RUNNER_TEMP/core/.venv/bin/python" scripts/strip_to_core.py \
+            check . "$RUNNER_TEMP/core"
+      # A release branch is its own stripped copy, so this is the check it runs.
+      - name: Check the stripped copy as a release branch does
+        run: |
+          "$RUNNER_TEMP/core/.venv/bin/python" scripts/strip_to_core.py \
+            check "$RUNNER_TEMP/core" "$RUNNER_TEMP/core"
 
   # Single stable status check for branch protection to require. `typecheck`
   # and `test` are matrix jobs, so each Python version reports its own
@@ -237,7 +306,7 @@ jobs:
   required-checks:
     name: Required checks
     if: always()
-    needs: [config, checks, typecheck, test, coverage, docs]
+    needs: [config, checks, typecheck, test, coverage, docs, core]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

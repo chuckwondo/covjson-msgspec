@@ -73,6 +73,25 @@ Bridges, each behind an extra: `numpy` (methods on `NdArray` that delegate to
 [design decisions](docs/design/index.md) cover why a bridge is a method versus a
 free function in its own module.
 
+This layout describes `main`. The 0.1.0 release ships only the core
+([ADR-0025](docs/adr/0025-core-only-first-release.md)), and the keep-list in
+`scripts/strip_to_core.py` says what that is. A new module, exception class, or
+docs page stays out of 0.1.0 unless you add it there. A new public method or
+function in a module that ships does ship. To keep it out of 0.1.0, list a
+method in `MOVED_METHODS` and put its body in a module that does not ship, or
+put a function in such a module. Put a new test of a part that stays out in a
+file that `MOVED_TESTS` lists, and a helper that only such tests use in a module
+that `MOVED_TEST_SUPPORT` lists. CI's `core` job strips a copy of the repository
+and checks that it works alone. To run the same check on your last commit,
+replace `COPY` with an empty directory outside the repository:
+
+```sh
+git archive HEAD | tar -x -C COPY
+scripts/strip_to_core.py strip COPY
+uv sync --project COPY --no-default-groups --group core-test --all-extras
+COPY/.venv/bin/python scripts/strip_to_core.py check . COPY
+```
+
 ## Coding conventions
 
 The crisp rules. Where a rule carries deeper reasoning, it links to
@@ -86,8 +105,9 @@ Code:
 - Do not import another module's `_private` member. To share an internal helper,
   give it a home in a `_`-prefixed module and import its non-underscore name
   ([why](docs/design/index.md#conventions-explained)).
-- Place `_private` module functions after the public API. Give them full
-  numpy-style docstrings with cheap, runnable examples.
+- Place `_private` module functions after the public API. Under `src/`, give
+  them full numpy-style docstrings with cheap, runnable examples. Elsewhere, one
+  sentence is enough, with an example where the logic is not obvious.
 - Prefer implicit iteration (comprehensions, generator expressions,
   `itertools.chain`) over explicit `for` / `while` where it stays readable.
 - Build behavior from small, single-purpose, composable functions. Compose with

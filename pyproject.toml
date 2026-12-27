@@ -81,19 +81,10 @@ all = [ "covjson-msgspec[numpy,xarray,pandas,geo]" ]
 
 # PEP 735 dependency groups (uv-native).
 [dependency-groups]
-# Default local dev set: pure-Python tooling + every bridge, so `uv sync` works
-# on any platform without a build toolchain. (mypy ships wheels; the Node-based
-# checker lives in `typecheck` below.)
-dev = [
-  "covjson-msgspec[all]",
-  "covjson-msgspec[fastapi]",
-  "ruff>=0.15",
-  "mypy>=1.13",
-  # Type stubs so mypy checks the bridges against the real APIs (these libraries
-  # ship no py.typed marker). cftime has no stub package, so it stays untyped.
-  "pandas-stubs",
-  "types-geopandas",
-  "types-shapely",
+# What `scripts/strip_to_core.py check` runs in an environment with only the stripped
+# package. It is a group of its own because `dev`'s type stubs install numpy and
+# pyproj, so a core test that imports numpy would pass there.
+core-test = [
   # Below 8.1.1, pytest's importlib import mode (set in
   # [tool.pytest.ini_options]) imports each module under src/ a second time,
   # under a name built from its file path: `src.covjson_msgspec.findings`. A
@@ -102,8 +93,23 @@ dev = [
   # the installed copy. 8.1.1 imports the installed package instead (8.1.0 did
   # too, but was yanked from PyPI).
   "pytest>=8.1.1",
-  "pytest-cov>=5.0",
   "coverage>=7.14.3",
+  "mypy>=1.13",
+]
+# Default local dev set: pure-Python tooling + every bridge, so `uv sync` works
+# on any platform without a build toolchain. (mypy ships wheels; the Node-based
+# checker lives in `typecheck` below.)
+dev = [
+  { include-group = "core-test" },
+  "covjson-msgspec[all]",
+  "covjson-msgspec[fastapi]",
+  "ruff>=0.15",
+  # Type stubs so mypy checks the bridges against the real APIs (these libraries
+  # ship no py.typed marker). cftime has no stub package, so it stays untyped.
+  "pandas-stubs",
+  "types-geopandas",
+  "types-shapely",
+  "pytest-cov>=5.0",
   # httpx2's ASGI transport drives the FastAPI app in tests/test_fastapi.py
   # (its `_get` helper says why Starlette's TestClient is not used).
   "httpx2>=2.0",
@@ -201,7 +207,7 @@ select = [
 ban-relative-imports = "all"
 
 [tool.mypy]
-files             = [ "src", "tests", "benchmarks" ]
+files             = [ "src", "tests", "benchmarks", "scripts" ]
 strict            = true
 warn_unreachable  = true
 enable_error_code = [ "redundant-expr", "truthy-bool", "ignore-without-code" ]
@@ -215,13 +221,13 @@ module                 = [ "cftime" ]
 ignore_missing_imports = true
 
 [tool.basedpyright]
-include          = [ "src", "tests", "benchmarks" ]
+include          = [ "src", "tests", "benchmarks", "scripts" ]
 typeCheckingMode = "strict"
 
 # Check src + tests (mirroring mypy's `files` and basedpyright's `include`) so a
 # bare `uvx ty check` covers the same set as the blocking checkers.
 [tool.ty.src]
-include = [ "src", "tests", "benchmarks" ]
+include = [ "src", "tests", "benchmarks", "scripts" ]
 
 # ty is an informational (non-blocking) checker. The negative tests listed below
 # deliberately pass a wrong-typed argument to a public function, guarded by mypy's
@@ -247,7 +253,7 @@ rules = { invalid-argument-type = "ignore" }
 # mypy / basedpyright pair flag.
 [tool.pyrefly]
 preset           = "strict"
-project_includes = [ "src", "tests", "benchmarks" ]
+project_includes = [ "src", "tests", "benchmarks", "scripts" ]
 search_path      = [ "src", "tests", "benchmarks" ]
 
 [tool.pyrefly.errors]
