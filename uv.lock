@@ -533,6 +533,11 @@ bench = [
     { name = "covjson-msgspec", extra = ["all"] },
     { name = "covjson-pydantic" },
 ]
+core-test = [
+    { name = "coverage" },
+    { name = "mypy" },
+    { name = "pytest" },
+]
 dev = [
     { name = "coverage" },
     { name = "covjson-msgspec", extra = ["all", "fastapi"] },
@@ -578,6 +583,11 @@ provides-extras = ["numpy", "xarray", "pandas", "geo", "fastapi", "all"]
 bench = [
     { name = "covjson-msgspec", extras = ["all"] },
     { name = "covjson-pydantic", specifier = ">=0.7" },
+]
+core-test = [
+    { name = "coverage", specifier = ">=7.14.3" },
+    { name = "mypy", specifier = ">=1.13" },
+    { name = "pytest", specifier = ">=8.1.1" },
 ]
 dev = [
     { name = "coverage", specifier = ">=7.14.3" },

@@ -13,6 +13,11 @@ Run it on a copy, never on a working checkout, because it edits the tree in plac
 
     git archive HEAD | tar -x -C COPY
     scripts/strip_to_core.py strip COPY
+
+Then check that the copy works alone, under a Python that has only what it needs:
+
+    uv sync --project COPY --no-default-groups --group core-test --all-extras
+    COPY/.venv/bin/python scripts/strip_to_core.py check . COPY
 """
 
 from __future__ import annotations
@@ -20,13 +25,18 @@ from __future__ import annotations
 import argparse
 import ast
 import io
+import json
 import re
 import shutil
 import subprocess
 import symtable
+import sys
 import tomllib
 from collections.abc import Iterable, Iterator, Mapping, Sequence, Set
+from importlib.metadata import packages_distributions
+from itertools import chain
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Final, NamedTuple
 
 PACKAGE: Final = "covjson_msgspec"
@@ -159,10 +169,21 @@ EXCLUDED_DOCS: Final[Set[str]] = {
 def main() -> None:
     """Run the command that the arguments select."""
     parser = argparse.ArgumentParser(description="Strip a checkout to the core.")
-    commands = parser.add_subparsers(required=True)
+    commands = parser.add_subparsers(dest="command", required=True)
     strip_command = commands.add_parser("strip", help="edit TREE down to the core")
     strip_command.add_argument("tree", metavar="TREE", type=Path)
-    strip(parser.parse_args().tree.resolve())
+    check_command = commands.add_parser(
+        "check", help="check that STRIPPED, the stripped copy of ORIGINAL, works alone"
+    )
+    check_command.add_argument("original", metavar="ORIGINAL", type=Path)
+    check_command.add_argument("stripped", metavar="STRIPPED", type=Path)
+    arguments = parser.parse_args()
+
+    if arguments.command == "strip":
+        strip(arguments.tree.resolve())
+    else:
+        problems = check(arguments.original.resolve(), arguments.stripped.resolve())
+        raise SystemExit("\n".join(problems) or None)
 
 
 def strip(tree: Path) -> None:
@@ -236,6 +257,277 @@ def strip(tree: Path) -> None:
     _run(tree, "uv", "lock", "--quiet")
 
 
+def check(original: Path, stripped: Path) -> Iterator[str]:
+    """Check that a stripped copy works without what the strip deleted.
+
+    Run this under the Python of an environment that has only the stripped package and
+    the ``core-test`` group, because the checks read what that environment installs.
+
+    Parameters
+    ----------
+    original
+        The root of the checkout that the copy was made from.
+    stripped
+        The root of the stripped copy.
+
+    Yields
+    ------
+    str
+        Each problem, as ``<check>: <what is off>; <what to change>``.
+
+    Raises
+    ------
+    SystemExit
+        If the Python that runs this is not in the stripped copy's environment, because
+        the checks would then run against another copy of the package.
+    """
+    if not Path(sys.prefix).resolve().is_relative_to(stripped):
+        msg = f"run this with {stripped / '.venv' / 'bin' / 'python'}"
+        raise SystemExit(msg)
+
+    checks = {
+        "undeclared_imports": undeclared_imports(stripped),
+        "kept_modules_of_moved_methods": kept_modules_of_moved_methods(original),
+        "core_error_table": core_error_table(stripped),
+        "pages_without_a_removed_name": pages_without_a_removed_name(
+            original, stripped
+        ),
+        "failed_runs": failed_runs(stripped),
+        "core_test_run": core_test_run(stripped),
+        "passing_moved_tests": passing_moved_tests(original, stripped),
+        "unused_test_support": unused_test_support(stripped),
+        "dead_code": dead_code(stripped),
+    }
+
+    for name, problems in checks.items():
+        yield from (f"{name}: {problem}" for problem in problems)
+
+
+def undeclared_imports(stripped: Path) -> Iterator[str]:
+    """Yield each import, in a shipped module, of a package that is not a dependency.
+
+    Running the code cannot find these, because the tools in the environment install
+    packages that a user may not have: mypy brings `typing_extensions`.
+    """
+    project = tomllib.loads((stripped / "pyproject.toml").read_text(encoding="utf-8"))
+    table = project["project"]
+    requirements = [
+        *table["dependencies"],
+        *chain.from_iterable(table.get("optional-dependencies", {}).values()),
+    ]
+    declared = {_distribution_name(requirement) for requirement in requirements}
+    installed = {
+        module: {_distribution_name(name) for name in names}
+        for module, names in packages_distributions().items()
+    }
+
+    for path in _package_modules(stripped):
+        imports = {
+            (line, name.split(".")[0]) for line, name in _runtime_imports(_parsed(path))
+        }
+        yield from (
+            f"{path.name}:{line} imports {module}, which no dependency provides;"
+            " declare its distribution, or do not import it"
+            for line, module in sorted(imports)
+            if not _is_available(module, declared, installed)
+        )
+
+
+def kept_modules_of_moved_methods(original: Path) -> Iterator[str]:
+    """Yield each moved method that imports only package modules that ship.
+
+    A method that also imports a module that does not ship cannot ship itself.
+    """
+    methods = _moved_method_names()
+
+    for path in _package_modules(original):
+        yield from (
+            f"{name} moves, but every module it imports ships:"
+            f" {', '.join(sorted(modules))}; take it off MOVED_METHODS to ship it,"
+            " move its body to a module that does not ship, or take one of them off"
+            " KEEP_MODULES"
+            for statement in _parsed(path).body
+            for name, node in _named_definitions(statement)
+            if name in methods
+            and (modules := _package_imports(node))
+            and modules <= KEEP_MODULES
+        )
+
+
+def core_error_table(stripped: Path) -> Iterator[str]:
+    """Yield each exception class that only the tests' table or the keep-list has.
+
+    The tests of a property that every exception class has run over the table.
+    """
+    names = "*(type(error).__name__ for error in samples.CORE_ERRORS)"
+    run = _python(stripped / "tests", "-c", f"import samples; print({names})")
+
+    if run.returncode:
+        yield (
+            f"tests/samples.py fails to import: {_last_output_line(run)};"
+            " use only what ships there"
+        )
+        return
+
+    listed = set(run.stdout.split())
+
+    yield from (
+        f"{name} is on the keep-list but not in CORE_ERRORS; add a case to it"
+        for name in sorted(KEEP_EXCEPTIONS.keys() - listed)
+    )
+    yield from (
+        f"{name} is in CORE_ERRORS but not on the keep-list; add it, or move its case"
+        for name in sorted(listed - KEEP_EXCEPTIONS.keys())
+    )
+
+
+def pages_without_a_removed_name(original: Path, stripped: Path) -> Iterator[str]:
+    """Yield each moved page that does not mention anything the strip removes."""
+    before, after = (
+        _exports(_module(tree / "src" / PACKAGE, "__init__").read_text("utf-8"))
+        for tree in (original, stripped)
+    )
+    methods = chain.from_iterable(MOVED_METHODS.values())
+    removed = re.compile(rf"\b(?:{'|'.join(sorted({*(before - after), *methods}))})\b")
+
+    yield from (
+        f"docs/{name} moves, but does not mention a removed name; add it to KEEP_PAGES"
+        for name in sorted(_moved_pages(original / "docs"))
+        if not removed.search((original / "docs" / name).read_text(encoding="utf-8"))
+    )
+
+
+def failed_runs(stripped: Path) -> Iterator[str]:
+    """Yield why the package does not import, and each error that mypy reports."""
+    if problem := _import_problem(stripped):
+        yield problem
+
+    run = _python(stripped, "-m", "mypy", "src", "tests")
+
+    if run.returncode:
+        yield from (
+            f"mypy: {line}; ship what this uses, or list what uses it as moved"
+            for line in _output_lines(run, r".*: error: .*")
+        )
+
+
+def core_test_run(stripped: Path) -> Iterator[str]:
+    """Yield each failure of the shipped tests, or each shipped line they do not run.
+
+    It reads lines rather than a percentage, which a partial branch would lower.
+    """
+    if _import_problem(stripped):
+        return
+
+    with TemporaryDirectory() as directory:
+        data = f"--data-file={directory}/coverage"
+        run = _python(stripped, "-m", "coverage", "run", data, "-m", "pytest")
+
+        if run.returncode:
+            yield from (
+                f"{line}; ship what this test uses, or list the test as moved"
+                for line in _output_lines(run, r"(?:FAILED|ERROR) .*")
+            )
+            return
+
+        report = _python(stripped, "-m", "coverage", "json", data, "-q", "-o", "-")
+
+    if report.returncode:
+        yield f"coverage json failed: {_last_output_line(report)}; fix that first"
+        return
+
+    yield from (
+        f"{path}:{line} does not run in the shipped tests; add a core test of it"
+        for path, file in sorted(json.loads(report.stdout)["files"].items())
+        for line in file["missing_lines"]
+    )
+
+
+def passing_moved_tests(original: Path, stripped: Path) -> Iterator[str]:
+    """Yield each test in a moved file that passes without what moved."""
+    files = [
+        f"tests/{name}.py"
+        for name in sorted(MOVED_TESTS)
+        if (original / "tests" / f"{name}.py").exists()
+    ]
+
+    # Without a path, pytest runs the whole suite.
+    if not files:
+        return
+
+    support = [
+        f"tests/{name}.py"
+        for name in MOVED_TEST_SUPPORT
+        if (original / "tests" / f"{name}.py").exists()
+    ]
+
+    with TemporaryDirectory() as directory:
+        copy = Path(directory) / "copy"
+        shutil.copytree(stripped, copy, ignore=shutil.ignore_patterns(".venv"))
+
+        for name in [*files, *support]:
+            (copy / name).parent.mkdir(exist_ok=True)
+            shutil.copy(original / name, copy / name)
+
+        run = _python(
+            copy, "-m", "pytest", "-rp", "--continue-on-collection-errors", *files
+        )
+
+    # 0 and 1 mean that pytest ran the tests. Anything else says nothing about them.
+    if run.returncode not in {0, 1}:
+        yield f"pytest did not run: {_last_output_line(run)}; fix that first"
+        return
+
+    yield from (
+        f"{line.removeprefix('PASSED ')} passes on the stripped package; move it to a"
+        " core test file"
+        for line in run.stdout.splitlines()
+        if line.startswith("PASSED ")
+    )
+
+
+def unused_test_support(stripped: Path) -> Iterator[str]:
+    """Yield each public function of a test support module that no test file imports."""
+    tests = stripped / "tests"
+    imported = {
+        name
+        for path in tests.rglob("*.py")
+        for _, name in _runtime_imports(_parsed(path))
+    }
+
+    yield from (
+        f"tests/{path.name} defines {node.name}, which nothing imports; put it"
+        " in a module that MOVED_TEST_SUPPORT lists"
+        for path in sorted(tests.glob("*.py"))
+        if not path.name.startswith("test_")
+        for node in _parsed(path).body
+        if isinstance(node, ast.FunctionDef)
+        and not node.name.startswith("_")
+        and f"{path.stem}.{node.name}" not in imported
+    )
+
+
+def dead_code(stripped: Path) -> Iterator[str]:
+    """Yield each private name in a shipped module that nothing uses.
+
+    mypy does not report code that nothing calls, so this finds a helper of a moved part
+    left in a shipped module.
+    """
+    # Pinned, so that a new vulture release cannot fail unchanged code.
+    vulture = ("uvx", "--quiet", "vulture@2.16", "--min-confidence", "60")
+    run = _captured(stripped, *vulture, f"src/{PACKAGE}")
+
+    # 0 and 3 mean that vulture ran, without and with something to report.
+    if run.returncode not in {0, 3}:
+        yield f"vulture did not run: {_last_output_line(run)}; fix that first"
+        return
+
+    yield from (
+        f"{hit}; delete it, or move it to the module that uses it"
+        for hit in _private_hits(run.stdout)
+    )
+
+
 def core_source(source: str, modules: Set[str], exceptions: Set[str]) -> str:
     """Drop from a shipped module everything in it that does not ship.
 
@@ -253,10 +545,7 @@ def core_source(source: str, modules: Set[str], exceptions: Set[str]) -> str:
     str
         The source without them. It can still have imports that nothing uses.
     """
-    methods = {
-        f"{cls}.{name}" for cls, names in MOVED_METHODS.items() for name in names
-    }
-    source = without_definitions(source, exceptions | methods)
+    source = without_definitions(source, exceptions | _moved_method_names())
     source = without_code_members(source, KEEP_EXCEPTIONS)
     source = without_imports(source, modules, exceptions)
 
@@ -1092,11 +1381,172 @@ def _captured(tree: Path, *command: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def _python(tree: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
+    """Run the Python that runs this script, in the tree."""
+    return _captured(tree, sys.executable, *arguments)
+
+
 def _last_output_line(run: subprocess.CompletedProcess[str]) -> str:
     """Return the last line that a command wrote, to stderr if it wrote any there."""
     lines = (run.stderr.strip() or run.stdout.strip()).splitlines()
 
     return lines[-1] if lines else f"exit code {run.returncode}"
+
+
+def _output_lines(run: subprocess.CompletedProcess[str], pattern: str) -> Sequence[str]:
+    """Return the matching lines of a failed command's output, or else the last one."""
+    matching = [line for line in run.stdout.splitlines() if re.fullmatch(pattern, line)]
+
+    return matching or [_last_output_line(run)]
+
+
+def _import_problem(stripped: Path) -> str | None:
+    """Return why the package does not import, or None when it does."""
+    run = _python(stripped, "-c", f"import {PACKAGE}")
+
+    if run.returncode:
+        return (
+            f"import {PACKAGE} fails: {_last_output_line(run)};"
+            " ship what it imports, or do not import it"
+        )
+
+    return None
+
+
+def _package_modules(tree: Path) -> Sequence[Path]:
+    """Return the paths of the package's modules in a checkout."""
+    return sorted((tree / "src" / PACKAGE).glob("*.py"))
+
+
+def _parsed(path: Path) -> ast.Module:
+    """Parse a source file."""
+    return ast.parse(path.read_text(encoding="utf-8"))
+
+
+def _moved_method_names() -> Set[str]:
+    """Return the methods that do not ship, as ``Class.method``."""
+    return {f"{cls}.{name}" for cls, names in MOVED_METHODS.items() for name in names}
+
+
+def _distribution_name(requirement: str) -> str:
+    """Return the normalized name in a requirement.
+
+    >>> _distribution_name("Ruamel_yaml[jinja2]>=0.18")
+    'ruamel-yaml'
+    """
+    name = re.split(r"[^\w.-]", requirement, maxsplit=1)[0]
+
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _runtime_imports(node: ast.AST) -> Iterator[tuple[int, str]]:
+    r"""Yield the line and the dotted name of each import that can run.
+
+    That includes one inside a function, but not one under ``if TYPE_CHECKING:``.
+
+    >>> source = '''
+    ... from pkg.errors import One, Two
+    ... if TYPE_CHECKING:
+    ...     import numpy
+    ... def lazy():
+    ...     import yaml
+    ... '''
+    >>> list(_runtime_imports(ast.parse(source)))
+    [(2, 'pkg.errors.One'), (2, 'pkg.errors.Two'), (6, 'yaml')]
+    """
+    skipped: Sequence[ast.AST] = []
+
+    match node:
+        case ast.Import():
+            yield from ((node.lineno, alias.name) for alias in node.names)
+        case ast.ImportFrom():
+            yield from (
+                (node.lineno, f"{node.module}.{alias.name}") for alias in node.names
+            )
+        case ast.If(test=ast.Name(id="TYPE_CHECKING")):
+            skipped = node.body
+        case _:
+            pass
+
+    for child in ast.iter_child_nodes(node):
+        if child not in skipped:
+            yield from _runtime_imports(child)
+
+
+def _package_imports(node: ast.AST) -> Set[str]:
+    """Return the names of the package's own modules that a node can import.
+
+    >>> source = '''
+    ... def method():
+    ...     import json
+    ...     from covjson_msgspec.validation import validate
+    ...     from covjson_msgspec.xarray import to_xarray
+    ... '''
+    >>> sorted(_package_imports(ast.parse(source)))
+    ['validation', 'xarray']
+    """
+    return {
+        name.split(".")[1]
+        for _, name in _runtime_imports(node)
+        if name.startswith(f"{PACKAGE}.")
+    }
+
+
+def _is_available(
+    module: str, declared: Set[str], installed: Mapping[str, Set[str]]
+) -> bool:
+    """Return whether a user with the package and its extras can import a module.
+
+    Parameters
+    ----------
+    module
+        A top-level module name, such as ``yaml``.
+    declared
+        The names of the distributions that the package and its extras depend on.
+    installed
+        The names of the distributions that provide each installed module. The standard
+        library is not in it, and neither is a module that is not installed.
+
+    Examples
+    --------
+    >>> installed = {"yaml": {"pyyaml"}, "typing_extensions": {"typing-extensions"}}
+    >>> _is_available("yaml", {"pyyaml"}, installed)
+    True
+    >>> _is_available("typing_extensions", {"pyyaml"}, installed)
+    False
+    >>> _is_available("not_installed", {"pyyaml"}, installed)
+    False
+    >>> _is_available("json", {"pyyaml"}, installed)
+    True
+    >>> _is_available("covjson_msgspec", {"pyyaml"}, installed)
+    True
+    """
+    return (
+        module == PACKAGE
+        or module in sys.stdlib_module_names
+        or not declared.isdisjoint(installed.get(module, set()))
+    )
+
+
+def _private_hits(report: str) -> Iterator[str]:
+    r"""Yield the lines of a vulture report that are about private code.
+
+    That is any name in a private module, and an underscore name elsewhere. A public
+    name that the package itself does not use can still have users.
+
+    >>> report = '''\
+    ... src/pkg/_tiling.py:3: unused function 'helper' (60% confidence)
+    ... src/pkg/range.py:7: unused function '_helper' (60% confidence)
+    ... src/pkg/range.py:9: unused method 'tile_count' (60% confidence)
+    ... src/pkg/__init__.py:2: unused variable 'version' (60% confidence)
+    ... '''
+    >>> print(*_private_hits(report), sep="\n")
+    src/pkg/_tiling.py:3: unused function 'helper' (60% confidence)
+    src/pkg/range.py:7: unused function '_helper' (60% confidence)
+    """
+    private = re.compile(r".*/_(?!_)\w+\.py:\d+: .*|.*:\d+: .* '_\w*' .*")
+
+    return (line for line in report.splitlines() if private.fullmatch(line))
 
 
 if __name__ == "__main__":

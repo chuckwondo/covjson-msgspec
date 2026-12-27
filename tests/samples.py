@@ -130,6 +130,7 @@ LAYABLE_TILINGS: Mapping[str, LayableTiling] = {
 
 # One instance of each exception class that 0.1.0 ships (ADR-0025).
 # `test_noncore_errors.py` has the rest, and checks that the two cover every class.
+# `scripts/strip_to_core.py check` compares these classes with its keep-list.
 CORE_ERRORS: tuple[CovJSONError, ...] = (
     CovJSONError("m"),
     CovJSONValidationError(
