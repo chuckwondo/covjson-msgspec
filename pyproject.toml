@@ -30,7 +30,11 @@ dependencies = [
   # BCP 47 language-tag validation for i18n keys (validation.py). Pure
   # Python, zero runtime deps in its base install (the `[data]` extra pulls
   # in language_data, which we don't use). See ADR-0005.
-  "langcodes>=3.5",
+  #
+  # Older releases have the function we use, but we require 3.5.2 because it is
+  # the first to limit how many parsed tags it keeps in memory. Before that, a
+  # long-running server could run out of memory by validating many different tags.
+  "langcodes>=3.5.2",
 ]
 
 [project.urls]

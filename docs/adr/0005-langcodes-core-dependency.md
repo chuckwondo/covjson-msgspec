@@ -35,7 +35,7 @@ further transitive dependencies in its base install doesn't compromise that
 reason, so it's a different question from "should the core stay msgspec-only
 no matter what."
 
-`langcodes` (verified at 3.5.1) fits that profile: its base install (without
+`langcodes` (verified at 3.5.2) fits that profile: its base install (without
 the optional `[data]` extra, which pulls in `language_data` for language
 *display names* and demographics, not needed here) has zero runtime
 dependencies, is pure Python, MIT-licensed, ships a `py.typed` marker
@@ -55,7 +55,7 @@ then `langcodes.tag_is_valid()` for the registry-aware semantic check.
 
 ## Decision
 
-Add `langcodes>=3.5` to the core `dependencies` in `pyproject.toml` (not a
+Add `langcodes>=3.5.2` to the core `dependencies` in `pyproject.toml` (not a
 bridge extra), imported directly at the top of `validation.py` like `msgspec`
 itself, not lazy-imported inside a function, since this is core validation
 code, not an opt-in bridge. The validity predicate
