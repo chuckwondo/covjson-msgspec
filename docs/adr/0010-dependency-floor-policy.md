@@ -128,9 +128,8 @@ lower bounds. Floors rise only by the deliberate decision principle 1 describes.
   versions the all-extras resolution reaches. `pandas` resolves 2.1.0, because
   `xarray` requires `pandas>=2.1`, so its declared 2.0 stays the untested lower
   bound principle 1 records. `cftime` rose to `1.6.2` (wheel availability).
-- `langcodes>=3.5` and `geopandas>=0.14` lack a recorded reason for their
-  version. Their comments in `pyproject.toml` say what each dependency is for,
-  not why that release.
+- `geopandas>=0.14` lacks a recorded reason for its version. Its comment in
+  `pyproject.toml` says what the dependency is for, not why that release.
 - The `test` job's matrix gains a single `lowest-direct` job on the Python floor
   alongside the full `highest` set. That job re-resolves each run (it cannot use
   `--locked`, since changing the resolution mode makes uv ignore the lockfile),
