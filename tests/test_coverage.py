@@ -137,6 +137,32 @@ def test_resolved_coverages_keeps_member_overrides() -> None:
     assert resolved.parameters["t"].unit == Unit(symbol="degC")
 
 
+def test_resolved_coverages_inherits_parameters_per_key() -> None:
+    shared = Parameter.continuous(
+        ObservedProperty(label=i18n("Temperature")), Unit(symbol="K")
+    )
+    own = Parameter.continuous(
+        ObservedProperty(label=i18n("Member temperature")), Unit(symbol="degC")
+    )
+    member = Coverage(
+        domain=Domain.point(x=Axis.listed((1.0,)), y=Axis.listed((2.0,))),
+        ranges={
+            "min": NdArray(data_type="float", values=(7.0,)),
+            "max": NdArray(data_type="float", values=(290.0,)),
+        },
+        parameters={"min": own},
+    )
+    collection = CoverageCollection(
+        coverages=(member,), parameters={"min": shared, "max": shared}
+    )
+
+    (resolved,) = collection.resolved_coverages()
+
+    assert resolved.parameters == {"min": own, "max": shared}
+    assert member.parameters == {"min": own}
+    assert collection.parameters == {"min": shared, "max": shared}
+
+
 def test_resolved_coverages_injects_referencing_into_inline_domain() -> None:
     referencing = (
         ReferenceSystemConnection(

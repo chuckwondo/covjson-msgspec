@@ -57,8 +57,8 @@ class Coverage(CovJSONStruct, frozen=True, tag="Coverage"):
 
     ``ranges`` maps each parameter key to its values (an `NdArray`, a
     `TiledNdArray`, or a URL string). A standalone coverage carries its own
-    ``parameters``. A coverage inside a `CoverageCollection` may instead inherit
-    them (see `CoverageCollection.resolved_coverages`).
+    ``parameters``. A coverage inside a `CoverageCollection` may inherit some
+    or all of them (see `CoverageCollection.resolved_coverages`).
 
     Examples
     --------
@@ -404,10 +404,9 @@ class Coverage(CovJSONStruct, frozen=True, tag="Coverage"):
 class CoverageCollection(CovJSONStruct, frozen=True, tag="CoverageCollection"):
     """A collection of coverages sharing a common structure.
 
-    Any of ``parameters`` / ``domain_type`` / ``parameter_groups`` /
-    ``referencing`` set on the collection are *inherited* by member coverages
-    that do not set their own. Call `resolved_coverages` to obtain the member
-    coverages with that inheritance applied.
+    Members can inherit parameters by key as well as the collection's
+    ``domain_type``, ``parameter_groups`` and ``referencing``. Call
+    `resolved_coverages` to obtain the members with inheritance applied.
 
     Examples
     --------
@@ -449,11 +448,13 @@ class CoverageCollection(CovJSONStruct, frozen=True, tag="CoverageCollection"):
     def resolved_coverages(self) -> Sequence[Coverage]:
         """Return the member coverages with collection-level fields inherited.
 
-        For each member, any of ``domain_type`` / ``parameters`` /
-        ``parameter_groups`` left unset takes the collection's value, and the
-        collection's ``referencing`` is injected into a member's inline `Domain`
-        when that domain declares none of its own. Members that already set a
-        field keep their own value.
+        A member that omits ``parameters`` inherits all shared parameters. A
+        nonempty mapping inherits missing keys and keeps its own definitions
+        for shared keys. An explicitly empty mapping stays empty.
+
+        Unset ``domain_type`` and ``parameter_groups`` take the collection's
+        values. The collection's ``referencing`` is injected into a member's
+        inline `Domain` when that domain declares none of its own.
 
         Returns
         -------
@@ -465,18 +466,18 @@ class CoverageCollection(CovJSONStruct, frozen=True, tag="CoverageCollection"):
     def _resolve(self, coverage: Coverage) -> Coverage:
         changes: dict[str, object] = {}
 
-        # Each branch turns on `is UNSET` (the member omitted the field), not
-        # truthiness. A present but empty `{}` / `()` is the member declaring
-        # "none of its own". It must not inherit the collection's value. Do not
-        # "simplify" these to `if not coverage.parameters`: an empty container is
-        # falsy yet is not absence, and that swap silently reinstates the
-        # graft-on-empty bug this modeling exists to prevent. The present-empty
-        # suppression test in test_coverage.py is the regression tripwire.
+        # An explicitly empty mapping or tuple suppresses inheritance. Only
+        # UNSET means the member omitted the field (ADR-0013).
         if coverage.domain_type is UNSET and self.domain_type is not UNSET:
             changes["domain_type"] = self.domain_type
 
-        if coverage.parameters is UNSET and self.parameters is not UNSET:
-            changes["parameters"] = self.parameters
+        if self.parameters is not UNSET:
+            if coverage.parameters is UNSET:
+                changes["parameters"] = self.parameters
+
+            elif coverage.parameters:
+                # Both scopes supply range keys (section 6.4). Local definitions win.
+                changes["parameters"] = {**self.parameters, **coverage.parameters}
 
         if coverage.parameter_groups is UNSET and self.parameter_groups is not UNSET:
             changes["parameter_groups"] = self.parameter_groups

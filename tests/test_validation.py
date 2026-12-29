@@ -1247,6 +1247,30 @@ def test_collection_parameters_are_inherited_by_member() -> None:
     assert "coverage.missing-parameters" not in codes
 
 
+def test_member_ranges_can_use_local_and_collection_parameters() -> None:
+    member = Coverage(
+        domain=Domain.point(
+            x=Axis.listed((1.0,)), y=Axis.listed((2.0,)), referencing=_REF
+        ),
+        ranges={
+            "b": NdArray(data_type="float", values=(2.0,)),
+            "c": NdArray(data_type="float", values=(3.0,)),
+        },
+        parameters={
+            "b": Parameter(observed_property=ObservedProperty(label=i18n("B")))
+        },
+    )
+    collection = CoverageCollection(
+        coverages=(member,),
+        domain_type="Point",
+        parameters={
+            "c": Parameter(observed_property=ObservedProperty(label=i18n("C")))
+        },
+    )
+
+    validate(collection).raise_on_errors()
+
+
 def test_url_reference_domain_skips_referencing_but_not_parameters() -> None:
     # A URL-reference domain is unfetched, so its referencing cannot be checked.
     # The coverage's own parameters MUST is independent of the domain form.

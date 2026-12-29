@@ -161,11 +161,11 @@ declare shared members once:
 }
 ```
 
-When the collection declares `domainType` or `parameters`, each member coverage
-inherits them (and a member's own value, if present, MUST match). The struct gives
-those shared members the same `UNSET` treatment (and carries optional
-`parameterGroups` and `referencing` as well), and `resolved_coverages()` applies
-the inheritance:
+When the collection declares `domainType`, a member's own `domainType`, if
+present, MUST match. The collection and its members can both declare
+`parameters`. The struct uses `UNSET` for both fields and carries optional
+`parameterGroups` and `referencing` as well. Call `resolved_coverages()` to
+apply inheritance.
 
 ```python
 class CoverageCollection(CovJSONStruct, frozen=True, tag="CoverageCollection"):
@@ -181,6 +181,11 @@ inherits the collection's, while a member that writes `"parameters": null` is
 rejected at decode. `X | None` would collapse those two into one `None` and
 silently graft inherited data onto the `null` member
 ([ADR-0013](adr/0013-unset-for-omittable-inheritance-members.md)).
+
+A member can also supply just some parameters. For example, if a collection
+defines `a` and `b` and a member defines `b` and `c`, the resolved member uses
+the collection's `a` and its own `b` and `c`. An explicit `"parameters": {}`
+keeps the mapping empty.
 
 ## Axis
 
