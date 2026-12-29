@@ -966,6 +966,40 @@ def test_roundtrip_categorical_parameter() -> None:
     assert labels == {"1": "Open water", "2": "Forest"}
 
 
+def test_compaction_keeps_exact_decimal_coordinate_labels() -> None:
+    coords = np.round(np.arange(0.0, 36.0, 0.1), 1)
+    ds = xr.Dataset({"v": ("x", np.arange(len(coords)))}, coords={"x": coords})
+    cov = from_xarray(ds, x="x")
+    assert _dom(cov).axes["x"].values == tuple(coords)
+    back = to_xarray(cov)
+    np.testing.assert_array_equal(back["x"].values, coords)
+    selected = back["v"].sel(x=12.3)  # pyright: ignore[reportUnknownMemberType]
+    assert selected.item() == 123
+    aligned, _ = xr.align(ds, back, join="inner")  # pyright: ignore[reportUnknownMemberType]
+    assert aligned.sizes["x"] == len(coords)
+
+
+def test_compaction_does_not_convert_integer_labels_to_floats() -> None:
+    ds = xr.Dataset({"v": ("x", [0, 1, 2])}, coords={"x": [1, 2, 3]})
+    cov = from_xarray(ds, x="x")
+    assert _dom(cov).axes["x"].values == (1, 2, 3)
+    assert to_xarray(cov)["x"].dtype.kind in "iu"
+
+
+def test_compaction_preserves_negative_zero() -> None:
+    ds = xr.Dataset({"v": ("x", [0, 1, 2])}, coords={"x": [-0.0, 1.0, 2.0]})
+    cov = from_xarray(ds, x="x")
+    assert np.signbit(to_xarray(cov)["x"].values[0])
+
+
+@pytest.mark.parametrize("coords", [[0.0, 2.5, 5.0], [5.0, 2.5, 0.0]])
+def test_compaction_keeps_exact_regular_floating_axes(coords: list[float]) -> None:
+    ds = xr.Dataset({"v": ("x", [0, 1, 2])}, coords={"x": coords})
+    axis = _dom(from_xarray(ds, x="x")).axes["x"]
+    assert axis.values is None
+    assert axis.coordinate_values == tuple(coords)
+
+
 def test_compact_regular_disabled_keeps_listed_values() -> None:
     cov = Coverage(
         domain=Domain.grid(x=Axis.regular(0.0, 30.0, 4), y=Axis.listed((0.0,))),
