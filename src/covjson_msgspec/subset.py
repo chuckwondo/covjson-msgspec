@@ -220,8 +220,12 @@ def sel(
     >>> sel(cov) is cov
     True
     """
+    # The annotation of `method` allows only these two values, but a caller that
+    # does not use a type checker can still pass another one.
     if method not in (None, "nearest"):
-        msg = f"unsupported method {method!r}; use 'nearest' or None"
+        msg = (  # type: ignore[unreachable]
+            f"unsupported method {method!r}; use 'nearest' or None"
+        )
         raise ValueError(msg)
 
     if not (selection := _merge_indexers(indexers, indexers_kwargs)):
