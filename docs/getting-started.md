@@ -82,9 +82,8 @@ cov.domain.domain_type              # 'Point'
 cov.ranges["temperature"].values    # (280.0,)
 ```
 
-Decode is byte-faithful: modeled spec members are preserved as read (for example,
-temporal values stay raw ISO 8601 strings), and lossy conversions happen only in
-the opt-in bridges.
+Decode preserves values such as raw ISO 8601 strings. It treats an empty
+`referencing` array as absent, so encode omits it.
 [Custom members](https://github.com/covjson/specification/blob/master/spec.md#71-custom-members)
 (extension keys the spec permits but does not define) are dropped by design. To
 relay a document with its extensions intact, forward its raw bytes rather than

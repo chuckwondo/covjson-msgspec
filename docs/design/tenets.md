@@ -48,12 +48,12 @@ cross-cutting or data-scanning lives in an opt-in, tiered `validate()`, so decod
 stays permissive: a repairable, slightly-nonconformant document still loads. See
 [ADR-0002](../adr/0002-opt-in-tiered-validation.md).
 
-## A byte-faithful model, lossy only in bridges
+## A faithful model with explicit exceptions
 
-Decode preserves every spec-defined member exactly (temporal values stay raw ISO
-8601 strings, numbers keep their precision). Conversions that lose information
-happen only in the opt-in export bridges. The one carve-out is custom members,
-which decode drops ([ADR-0012](../adr/0012-custom-members-dropped-on-decode.md)).
+Decode keeps temporal values as raw ISO 8601 strings and preserves numeric
+precision. Lossy conversions belong in the opt-in export bridges. Decode drops
+custom members and treats an empty `referencing` array as absent. Encode omits
+the array ([ADR-0012](../adr/0012-custom-members-dropped-on-decode.md)).
 
 ## Typed projection over a faithful core
 

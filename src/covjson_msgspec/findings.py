@@ -262,10 +262,10 @@ class DomainCoordinateNotReferenced(
 
 
 class DomainMissingReferencing(_Issue, frozen=True, tag="domain.missing-referencing"):
-    """The domain carries no ``referencing`` in scope."""
+    """The domain has no ``referencing`` in scope. An empty array counts as absent."""
 
     def __str__(self) -> str:
-        return "domain must have a 'referencing' member"
+        return "domain has no 'referencing' in scope (an empty array counts as absent)"
 
 
 class DomainCoordinateReferencingKind(
