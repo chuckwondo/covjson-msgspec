@@ -144,7 +144,7 @@ takes an `axis_order_checker`, consulted only under `check_values`, so a caller 
 supply their own ordering policy
 ([ADR-0011](../adr/0011-axis-ordering-checker-seam.md)).
 
-## A byte-faithful model, lossy only in bridges
+## A faithful model with explicit exceptions
 
 Decode keeps numbers at their JSON type and precision: a value written `5` stays an
 `int`, a value written `5.0` stays a `float`, with no coercion on the way in.
@@ -152,9 +152,9 @@ Temporal instants stay raw strings for the same reason. The spec's
 [Temporal Reference Systems][spec-temporal] encode a calendar value as an ISO 8601
 string, and many valid instants cannot be represented as a `datetime` at all (a
 year `0000`, a non-Gregorian calendar), so parsing at decode would reject faithful
-data. On the way back out, encode omits `UNSET` and defaulted members rather than
-inventing `null`s, so a decode / encode round trip reproduces the spec-defined
-input.
+data. On the way back out, encode omits `UNSET` and defaulted members. For
+example, decode reads an empty `referencing` array as the default `()`, so
+encode omits it even when [Section 6.1][spec-domain] requires its presence.
 
 The lossy conversions are named and isolated. `resolve()` projects an instant to a
 `datetime` only on request, returning a `TemporalResult` sum type that *reports* the
@@ -162,9 +162,9 @@ instants it could not convert instead of raising
 ([ADR-0008](../adr/0008-temporal-conversion-result-projection.md)). `to_xarray`
 materializes a temporal axis to a concrete numpy `datetime64`, which is exactly the
 information-losing step, and it happens in the bridge, not the core: a year-`0000`
-instant survives the round trip above but cannot survive `to_xarray`. The one loss
-on decode itself is a [custom member][spec-custom] (an extension key the spec
-permits on any object), which decode drops
+instant survives the round trip above but cannot survive `to_xarray`. Decode
+also drops [custom members][spec-custom] (extension keys the spec permits on
+any object)
 ([ADR-0012](../adr/0012-custom-members-dropped-on-decode.md)). To relay a document
 with its extensions intact, forward its raw bytes instead of decoding and
 re-encoding.

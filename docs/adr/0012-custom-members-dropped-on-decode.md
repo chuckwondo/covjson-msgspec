@@ -7,10 +7,8 @@ Accepted
 ## Context
 
 msgspec sets no `forbid_unknown_fields` on our structs, so decode ignores any
-member a struct does not declare. That keeps decode permissive ([ADR-0002]) and
-byte-faithful for every spec-defined member, but any other member is silently
-dropped: `decode -> encode` is lossy for it. The loss happens at the core,
-before any export bridge, which is the tension with the byte-faithful tenet.
+member a struct does not declare. That keeps decode permissive ([ADR-0002]).
+The loss happens in the core, before any export bridge.
 
 A *custom member* is a JSON object member whose key is not one the matching
 struct declares, so on decode msgspec has nowhere to put it and discards it. The
@@ -116,21 +114,19 @@ supported typed path is instead manual subclassing (see the consequence below).
 
 ## Consequences
 
-- `decode -> encode` is lossy for custom members. This is recorded as the one
-  carve-out to the byte-faithful tenet (CLAUDE.md) and is the documented
-  behavior of the corpus round-trip test.
-- `omit_defaults` (on the `CovJSONStruct` base) is a second, milder source of
-  byte-level round-trip difference: normalization, not information loss. Encode
-  drops any field still equal to its default, so an explicit `null` on a `None`
-  optional, or an explicit `[]` on one of the empty-tuple-default fields
-  (`NdArray.shape` and `axisNames`; `Domain` and `Coverage` `referencing`),
-  re-encodes as an absent member. This loses nothing: the round-tripped object
-  is unchanged (`decode(encode(x)) == x`), and CoverageJSON treats an absent
-  optional and an explicit-default one as equivalent. It differs in kind from a
-  dropped custom member, whose value is absent from the decoded object itself
-  and unrecoverable. The motive is the CoverageJSON wire idiom (optional
-  members are omitted, never emitted as `null`), yielding one canonical,
-  null-free encoding. Reduced size is incidental.
+- `decode -> encode` is lossy for custom members, as documented by the corpus
+  round-trip test.
+- `omit_defaults` on `CovJSONStruct` lets encode omit optional members instead
+  of writing `null`. It also omits fields that match an empty tuple default,
+  including `NdArray.shape`, `NdArray.axisNames`, `Domain.referencing` and
+  `CoverageCollection.referencing`.
+- The object round-trips (`decode(encode(x)) == x`), but the presence of a
+  member can matter. [Section 6.1][spec-domain] requires a domain to have a
+  `referencing` member unless its collection supplies one. It does not require
+  a non-empty array. Decode maps both `"referencing": []` and an absent member
+  to `()`, keeping the field iterable ([ADR-0013]). Without a collection to
+  supply it, `validate()` reports `domain.missing-referencing` in both cases,
+  and encode omits the member.
 - Lossless relay/proxy is a tool-choice, not a feature: forward raw bytes (or
   reformat the raw `dict[str, msgspec.Raw]` tree), never `decode -> encode`.
 - [Section 5.1.4][spec-5.1.4] `cs` / `datum` inline CRS definitions stay
@@ -150,6 +146,8 @@ supported typed path is instead manual subclassing (see the consequence below).
   `extras` design above. Absent that, the projection stays lossy on purpose.
 
 [ADR-0002]: 0002-opt-in-tiered-validation.md
+[ADR-0013]: 0013-unset-for-omittable-inheritance-members.md
+[spec-domain]: https://github.com/covjson/specification/blob/master/spec.md#61-domain-objects
 [spec-7]: https://github.com/covjson/specification/blob/master/spec.md#7-extensions
 [spec-7.1]: https://github.com/covjson/specification/blob/master/spec.md#71-custom-members
 [spec-3]: https://github.com/covjson/specification/blob/master/spec.md#3-parameter-objects

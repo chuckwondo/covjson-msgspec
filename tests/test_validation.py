@@ -747,6 +747,18 @@ def test_missing_referencing_on_standalone_domain() -> None:
     assert issue.severity is Severity.ERROR
 
 
+def test_empty_referencing_is_reported_as_absent() -> None:
+    domain = msgspec.json.decode(
+        b'{"type":"Domain","axes":{"x":{"values":[1]}},"referencing":[]}',
+        type=Domain,
+    )
+    (issue,) = validate(domain).errors
+
+    assert issue.code == "domain.missing-referencing"
+    assert "an empty array counts as absent" in str(issue)
+    assert "referencing" not in msgspec.json.decode(msgspec.json.encode(domain))
+
+
 def test_missing_domain_type_on_standalone_domain_is_a_warning() -> None:
     # A domain carrying referencing but no domainType isolates the SHOULD
     # (Spec 6.1 RECOMMENDS domainType): a warning, not an error.
