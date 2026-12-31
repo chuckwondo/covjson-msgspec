@@ -1190,11 +1190,16 @@ def _language_tag_issues(
         yield I18nEmpty(at=_ptr(path))
         return
 
-    yield from (
-        I18nInvalidLanguageTag(lang=tag, at=_ptr(path, tag))
-        for tag in tags
-        if not _is_valid_language_tag(tag)
-    )
+    for tag in tags:
+        try:
+            valid = _is_valid_language_tag(tag)
+        except RecursionError:
+            # A stack limit is a failure of this lookup, not a cacheable
+            # judgment about the tag.
+            valid = False
+
+        if not valid:
+            yield I18nInvalidLanguageTag(lang=tag, at=_ptr(path, tag))
 
 
 def _label_description_i18n_issues(
