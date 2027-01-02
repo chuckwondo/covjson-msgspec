@@ -59,7 +59,7 @@ import enum
 import math
 import re
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from functools import cache
+from functools import lru_cache
 from itertools import chain, pairwise
 from typing import Any, Literal, NoReturn, Self, TypeGuard, assert_never, cast
 
@@ -1096,7 +1096,7 @@ def _domain_issues(
 _BCP47_CHARSET_RE = re.compile(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*")
 
 
-@cache
+@lru_cache(maxsize=128)
 def _is_valid_language_tag(tag: str) -> bool:
     """Whether ``tag`` is a well-formed, registered BCP 47 language tag.
 
@@ -1108,9 +1108,9 @@ def _is_valid_language_tag(tag: str) -> bool:
     regex alone can do). Both are needed: `langcodes.tag_is_valid` alone would
     accept ``"en_US"`` (it normalizes the underscore before validating, since
     its primary purpose is locale matching, not strict wire-format
-    validation). Cached: a document commonly repeats the same handful of tags
-    (e.g. ``"en"``) across many i18n-bearing fields, and each `langcodes`
-    lookup parses the tag against the registry data from scratch.
+    validation). A small cache reuses results for the handful of tags a
+    document commonly repeats across i18n fields, without retaining every
+    distinct key from every document the process validates.
 
     Parameters
     ----------
@@ -1132,6 +1132,14 @@ def _is_valid_language_tag(tag: str) -> bool:
     False
     >>> _is_valid_language_tag("jp")  # well-formed, but not a real code
     False
+
+    The cache reaches its limit after many distinct malformed keys.
+
+    >>> sum(_is_valid_language_tag(f"en_{n}") for n in range(1_000))
+    0
+    >>> info = _is_valid_language_tag.cache_info()
+    >>> 0 < info.currsize == info.maxsize
+    True
     """
     return bool(_BCP47_CHARSET_RE.fullmatch(tag)) and langcodes.tag_is_valid(tag)
 
