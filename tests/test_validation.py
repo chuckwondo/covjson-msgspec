@@ -2,7 +2,9 @@
 
 from collections.abc import Iterable, Sequence
 from typing import Literal, assert_never, get_args
+from unittest.mock import patch
 
+import langcodes
 import msgspec
 import pytest
 
@@ -1862,6 +1864,26 @@ def test_i18n_invalid_tag_in_parameter_label() -> None:
 
     assert issue.code == "i18n.invalid-language-tag"
     assert issue.at == "/parameters/t/label/en_US"
+
+
+def test_i18n_reports_tag_when_registry_parser_exceeds_its_recursion_limit() -> None:
+    tag = "en-x-retry"
+    cov = Coverage(
+        domain="https://example.org/domain.covjson",
+        ranges={},
+        parameters={
+            "t": Parameter(observed_property=ObservedProperty(label={tag: "T"}))
+        },
+    )
+
+    with patch.object(langcodes, "tag_is_valid", side_effect=RecursionError):
+        findings = validate(cov).issues
+
+    expected = I18nInvalidLanguageTag(
+        at=f"/parameters/t/observedProperty/label/{tag}", lang=tag
+    )
+    assert expected in findings
+    assert expected not in validate(cov).issues
 
 
 def test_i18n_invalid_tag_in_category_label() -> None:
